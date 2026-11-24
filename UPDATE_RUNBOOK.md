@@ -1,0 +1,92 @@
+# 上下游利润仪表板 · 更新运行手册
+
+> 适用场景：`D:\AAA东方嘉信\备份数据\上下游利润.xlsx` 有新数据后，重新生成页面并发布到公网。
+
+---
+
+## 一、最短路径（一条命令）
+
+```powershell
+cd c:/Users/Lenovo/WorkBuddy/20261021112446
+$env:PYTHONIOENCODING="utf-8"
+& "D:\Program Files\Python312\python.exe" deploy.py
+```
+
+`deploy.py` 内部依次执行 4 步，任一步失败即中止：
+
+| 步骤 | 动作 | 产出 |
+|---|---|---|
+| 1/4 | `build_site.py`：刷新 Excel → 算统计/季节性/联动/相关矩阵 | `site_data.json` |
+| 2/4 | `render_html.py`：渲染自包含页面 | `上下游利润_年度季节性图表.html` |
+| 3/4 | `verify_consistency.py`：Excel ↔ JSON 逐项比对 | 校验结果（不一致项数） |
+| 4/4 | `git add/commit/push` | 触发 GitHub Actions 发布 Pages |
+
+**判定标准**：出现 `>>> 校验结果：0 不一致 / 34 项` 且 `[DONE] 部署流程完成` 即成功；1–2 分钟后公网生效。
+
+公网地址：https://hupeini7-crypto.github.io/rubber-profit-dashboard/
+
+---
+
+## 二、分步执行（出问题时排查用）
+
+```powershell
+cd c:/Users/Lenovo/WorkBuddy/20261021112446
+$env:PYTHONIOENCODING="utf-8"
+& "D:\Program Files\Python312\python.exe" build_site.py            # 必须看到 OK
+& "D:\Program Files\Python312\python.exe" render_html.py           # 必须看到 HTML written
+& "D:\Program Files\Python312\python.exe" verify_consistency.py    # 必须 0 不一致
+& "D:\Program Files\Python312\python.exe" deploy.py                # 仅在确认无误后发布
+```
+
+> `$env:PYTHONIOENCODING="utf-8"` 不能省：`verify_consistency.py` 输出含 `↔` 等字符，GBK 控制台会抛 `UnicodeEncodeError`。
+
+---
+
+## 三、本地预览（不发公网）
+
+```powershell
+& "D:\Program Files\Python312\python.exe" launch3.py
+# 浏览器打开 http://127.0.0.1:8910/上下游利润_年度季节性图表.html
+```
+
+> 8901 / 8899 端口是历史残留的错误服务，不要用。
+
+---
+
+## 四、build_site.py 关键自检输出（每次核对这几行）
+
+```
+REFRESH source_used: ... success: True        ← Excel 刷新是否成功
+core profits: 10 [...]                        ← 必须是 10 个核心指标
+asof_daily 2026-11-24 asof_weekly 2026-11-20  ← 日度/周度截至日期
+EXCL counts: {'半钢轮胎：产能利用率：中国': 7}  ← 异常值排除数
+linkage pairs: 21 | groups: {'structural': 9, 'nr': 12}
+market_divergence items: 12
+segments indicators: {'上游': 10, '中游': 7, '下游': 17}
+payload size KB: 4233.0
+OK
+```
+
+---
+
+## 五、常见故障与处置
+
+| 现象 | 原因 | 处置 |
+|---|---|---|
+| `KeyError: 'xxx'` | 源表表头又改名（历次已改过 3 回） | 打印各 sheet 首行列名，比对 META/DRIVERS/LINK_PAIRS 名称；`keyname()` 已剥离全角括号后缀，通常只需改基础名 |
+| `UnicodeEncodeError` | 控制台 GBK | 加 `$env:PYTHONIOENCODING="utf-8"` |
+| 校验不一致 >0 | 数据/逻辑异常 | **不要发布**，先查该指标源数据与计算口径 |
+| `git push` 超时/失败 | 代理端口变了 | 更新仓库级 `git config http.proxy/https.proxy`（当前 `http://127.0.0.1:7897`） |
+| 公网 404 | 缺 `index.html` 入口 | 确认 `index.html` 在仓库中（deploy.py 会自动生成，勿被 .gitignore 排除） |
+| 半钢产能利用率出现 >100% | 源数据录入异常 | 已内置规则：取值 0–100%，超出者从统计与图表显式排除并在页面标注，不静默删除 |
+
+---
+
+## 六、硬性口径约束（改动脚本时不可破坏）
+
+1. 缺失不填 0、不插值；周/月聚合必须同时给出有效观测数与样本量。
+2. 相关性、领先滞后只用真实匹配样本，标注 n 与统计周期；一律声明 ≠ 因果。
+3. 结论区分事实 / 推测；不据利润变化直接预测 RU / NR 涨跌。
+4. 轮胎利润（全钢/半钢）保留"口径待确认"提示，不作实际经营利润引用。
+5. 页头分显「日度截至」与「周度(经营)截至」，不用单一日期掩盖两种频率。
+6. 临时脚本以 `_` 开头或用完即删（deploy 用 `git add -A`，会被误提交）。
