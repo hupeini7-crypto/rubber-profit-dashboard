@@ -14,7 +14,7 @@ HTML = r'''<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>天然橡胶产业链利润分析 · 升级版</title>
+<title>天然橡胶产业链利润分析</title>
 <style>
   * { box-sizing: border-box; }
   body { margin:0; font-family:"Microsoft YaHei",Arial,sans-serif; background:#eef1f5; color:#1f2937; }
@@ -44,7 +44,6 @@ HTML = r'''<!DOCTYPE html>
   .drivers table { width:100%; border-collapse:collapse; font-size:12px; }
   .drivers th,.drivers td { border:1px solid #e2e8f0; padding:6px 8px; text-align:left; vertical-align:top; }
   .drivers th { background:#f1f5f9; }
-  .outlook { margin-top:12px; font-size:13px; line-height:1.85; background:#f0f9ff; border:1px solid #bae6fd; border-radius:9px; padding:12px 14px; }
   .tag { display:inline-block; font-size:10.5px; padding:1px 7px; border-radius:10px; margin-left:6px; vertical-align:middle; }
   .tag.fact { background:#dcfce7; color:#166534; } .tag.guess { background:#fef9c3; color:#854d0e; }
   .tag.formula { background:#ede9fe; color:#5b21b6; } .tag.struct { background:#e0f2fe; color:#075985; }
@@ -85,12 +84,11 @@ HTML = r'''<!DOCTYPE html>
   .corr-box { background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; padding:12px 14px; font-size:13px; line-height:1.8; }
   .corr-box b { color:#0f4c81; }
   .concl { font-size:12px; color:#334155; background:#fff7ed; border:1px solid #fed7aa; border-radius:8px; padding:8px 10px; margin-top:8px; line-height:1.7; }
-  footer { text-align:center; color:#94a3b8; font-size:11.5px; padding:20px; line-height:1.7; }
 </style>
 </head>
 <body>
 <header>
-  <h1>天然橡胶产业链利润分析 · 升级版</h1>
+  <h1>天然橡胶产业链利润分析</h1>
   <p id="hd-sub"></p>
 </header>
 <div class="wrap">
@@ -108,7 +106,6 @@ HTML = r'''<!DOCTYPE html>
       <h4 style="font-size:13px;margin:14px 0 6px;color:#334155;">驱动指标变化对照（描述性，非归因、非因果）</h4>
       <table id="driver-tbl"><thead><tr><th>核心利润指标</th><th>单位</th><th>历史分位</th><th>近20日变化</th><th>主要对照指标（近20日变化与方向，描述性）</th></tr></thead><tbody></tbody></table>
     </div>
-    <div class="outlook" id="outlook"></div>
     <div id="upstream-spread"></div>
     <div id="downstream-op"></div>
   </div>
@@ -163,12 +160,11 @@ HTML = r'''<!DOCTYPE html>
   </div>
 
   <div class="sec">
-    <h2>数据口径与免责说明</h2>
+    <h2>数据口径与使用边界</h2>
     <div class="note" id="foot-note"></div>
   </div>
 
 </div>
-<footer id="footer"></footer>
 <script src="echarts.min.js"></script>
 <script>
 const P = __DATA__;
@@ -176,7 +172,7 @@ const MONTHS = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','
 const CATNAME = {profit:'理论利润',income:'实际收益',price:'价格',spread:'价差',fx:'汇率',operate:'经营指标'};
 
 document.getElementById('hd-sub').textContent =
-  '日度截至 '+P.meta.asof_daily+' ｜ 周度(经营)截至 '+P.meta.asof_weekly+' ｜ 覆盖 2015–2026 ｜ 生成于 '+P.meta.generated+' ｜ 共 '+countInd()+' 个指标、'+P.linkage.length+' 组联动对 ｜ '+(P.summary.refresh.success?'Excel 外链已刷新':'使用源表已保存数据（外链未在本机刷新）');
+  '日度截至 '+P.meta.asof_daily+' ｜ 周度经营截至 '+P.meta.asof_weekly+' ｜ 生成于 '+P.meta.generated+' ｜ '+(P.summary.refresh.success?'Excel 外链已刷新':'使用源表已保存数据（外链未在本机刷新）');
 
 function countInd(){let n=0;for(const k in P.segments)n+=P.segments[k].indicators.length;return n;}
 
@@ -186,11 +182,10 @@ function renderSummary(){
   const cards=document.getElementById('kpi-cards');
   cards.innerHTML =
     kpi('strong','当前利润最强环节', s.strongest.name, '历史分位 '+s.strongest.hist_q+'% ｜ '+s.strongest.latest+' '+s.strongest.unit)+
-    kpi('weak','当前利润最弱环节', s.weakest.name, '历史分位 '+s.weakest.hist_q+'% ｜ '+s.weakest.latest+' '+s.weakest.unit)+
-    kpi('mid','核心利润/收益指标数', s.core.length, '含上游收益/加工利润、中游盘面利润、下游轮胎利润（★）');
+    kpi('weak','当前利润最弱环节', s.weakest.name, '历史分位 '+s.weakest.hist_q+'% ｜ '+s.weakest.latest+' '+s.weakest.unit);
   const up=document.getElementById('mov-up'), down=document.getElementById('mov-down');
-  up.innerHTML = s.movers_up.map(d=>moverLi(d,true)).join('');
-  down.innerHTML = s.movers_down.map(d=>moverLi(d,false)).join('');
+  up.innerHTML = s.movers_up.map(moverLi).join('');
+  down.innerHTML = s.movers_down.map(moverLi).join('');
   if(s.divergence && s.divergence[0]){
     document.getElementById('diverge').innerHTML = '<div class="diverge"><b>上下游利润背离：</b>'+s.divergence[0]+
       ' <span class="tag guess">推测</span><br><span class="disclaim">分位差 '+s.divergence[1]+' 个百分点（上游 '+qUp()+'% vs 下游 '+qDown()+'%）；该背离已持续约 '+s.divergence[2]+' 周（自 '+s.divergence[3]+'）。</span></div>';
@@ -203,12 +198,11 @@ function renderSummary(){
     const chgCls = d.chg20>0?'up':(d.chg20<0?'down':'neutral');
     return '<tr><td>'+d.name+(d.unconfirmed?' <span class="tag warn">口径待确认</span>':'')+'</td><td>'+d.unit+'</td><td>'+d.hist_q+'%</td><td class="'+chgCls+'">'+chgTxt+'</td><td>'+drv+'</td></tr>';
   }).join('');
-  document.getElementById('outlook').innerHTML = buildOutlook();
   renderUpstreamSpread();
   renderDownstreamOp();
   renderMonthWindow();
 }
-function moverLi(d,improving){
+function moverLi(d){
   const cls = d.chg20>0?'up':'down';
   const pct = d.show20 ? (' ('+(d.chg20p>0?'+':'')+d.chg20p+'%)') : '（%不适用）';
   const qTxt = d.chg20_q==null?'—':((d.chg20_q>0?'+':'')+d.chg20_q+' 分位');
@@ -218,32 +212,6 @@ function kpi(cls,lab,val,sub){return '<div class="kpi '+cls+'"><div class="lab">
 function qUp(){const d=P.summary.core.find(x=>x.name==='国内胶农收益');return d?d.hist_q:'?';}
 function qDown(){const d=P.summary.core.find(x=>x.name==='全钢轮胎利润');return d?d.hist_q:'?';}
 function fmt(v){return v==null?'—':v;}
-
-function buildOutlook(){
-  const s=P.summary;
-  const seg=s.seg_avg_q;
-  let t='<b>研究观察（动态生成，区分事实/推测）：</b><br>';
-  t+='• <span class="tag fact">事实</span>当前利润分配：最强为 <b>'+s.strongest.name+'</b>（历史 '+s.strongest.hist_q+'% 分位），最弱为 <b>'+s.weakest.name+'</b>（'+s.weakest.hist_q+'% 分位）。分环节看，上游核心收益平均处于 <b>'+seg['上游']+'%</b> 分位、中游 <b>'+seg['中游']+'%</b>、下游 <b>'+seg['下游']+'%</b> 分位（各环节以各自历史分位比较，不直接比较不同单位绝对值）。<br>';
-  if(s.divergence && s.divergence[0]){
-    t+='• <span class="tag guess">推测</span>上下游利润背离：'+s.divergence[0]+' 该背离已持续约 <b>'+s.divergence[2]+' 周</b>（自 '+s.divergence[3]+'），分位差 '+s.divergence[1]+' 个百分点。<br>';
-  } else {
-    t+='• <span class="tag fact">事实</span>当前上下游利润分配未出现显著结构性背离（分位差未超阈值）。<br>';
-  }
-  const mu=s.movers_up.map(d=>d.name+'（'+(d.chg20>0?'+':'')+d.chg20+'）').join('、');
-  const md=s.movers_down.map(d=>d.name+'（'+(d.chg20>0?'+':'')+d.chg20+'）').join('、');
-  t+='• <span class="tag fact">事实</span>近20日绝对变化：改善居前为 '+mu+'；恶化居前为 '+md+'（按绝对变化额方向判断，利润型指标 up=改善）。<br>';
-  const wd=s.driver_details[s.weakest.name];
-  if(wd){
-    const drv=wd.items.map(it=>it.dname+' '+(it.dchg20>0?'+':'')+it.dchg20+' '+it.unit+'（'+it.effect+'）').join('；');
-    t+='• <span class="tag guess">推测</span>以最弱环节 '+s.weakest.name+' 为例，其近20日变化 '+(wd.pchg20>0?'+':'')+wd.pchg20+' '+wd.unit+'，主要受：'+drv+'。<br>';
-  }
-  t+='<br><b>需验证的产业假设（推测，非价格方向预测）：</b><br>';
-  t+='• 上游高收益通常对应割胶积极性提升，后续需验证产区物候、降雨与杯胶/胶水价格是否回落；若回落则供应释放、利润向中游让渡。<br>';
-  t+='• 下游（轮胎）利润若持续低位，将压制轮胎开工与补库意愿，建议用开工率数据验证（见下方“下游轮胎生产传导分析”）。<br>';
-  t+='• 中游进口价差与海外报价、汇率高度相关，美元兑人民币与近港美金报价是进口利润的关键验证指标。<br>';
-  t+='<span class="disclaim">注：以上为基于现有利润与成本数据的结构性推断（结构响应型联动可作产业传导参考、不构成独立证据；盘面联动仅展示相关性≠因果）；未据利润变化直接预测 RU/NR 涨跌；实际供需仍需结合库存、开工、进出口与宏观验证。</span>';
-  return t;
-}
 
 /* 上游原料分流与加工选择分析 */
 function renderUpstreamSpread(){
@@ -468,18 +436,20 @@ function initPairSel(){
 function renderDivScan(){
   const s=P.summary;
   const md=s.market_divergence||[];
+  const focused=md.filter(d=>Math.abs(d.gap)>=30 || d.dir==='背离');
   const ns=s.nr_scan;
   const note=document.getElementById('div-note');
   const el=document.getElementById('div-scan');
   if(!md.length){ note.innerHTML='当前无足够 NR 盘面与产业指标匹配样本，背离扫描暂不适用。'; el.innerHTML=''; return; }
-  let t='<b>方法：</b>对 <b>'+md.length+' 组</b>盘面联动指标，比较产业指标<b>历史分位</b>与 <b>NR收盘价历史分位</b>的差（gap）；|gap|≥30 判为背离（<span class="divflag gap">产业强/盘面弱</span> 或 <span class="divflag gap">盘面强/产业弱</span>），否则视为<span class="divflag sync">同步</span>；并叠加<b>近20日方向一致性</b>判断（同向/背离/单边平稳/双双平稳）。';
+  let t='<b>关注项 '+focused.length+' / '+md.length+'：</b>只显示历史分位差绝对值 ≥30，或近20日方向背离的指标；分位差衡量产业指标与 NR 收盘价各自历史分位的差。';
   if(ns){
     t+='<br><b>NR 盘面基准：</b>NR收盘价历史分位 <b>'+ns.q+'%</b>，近20日变化 '+(ns.chg20==null?'—':((ns.chg20>0?'+':'')+ns.chg20))+(ns.chg20p!=null?'（'+(ns.chg20p>0?'+':'')+ns.chg20p+'%）':'（%不适用）')+'。';
   }
   t+='<br><span class="disclaim">背离仅提示“产业强弱与盘面定价出现分化”，不构成价格预测依据（相关性≠因果；实际验证仍需结合库存、开工、进出口与宏观）。</span>';
   note.innerHTML=t;
+  if(!focused.length){el.textContent='当前没有达到上述关注条件的指标。';return;}
   let h='<table><thead><tr><th>产业指标</th><th>单位</th><th>产业历史分位</th><th>NR历史分位</th><th>分位差 gap</th><th>标志</th><th>近20日方向</th><th>自动解读（推测）</th></tr></thead><tbody>';
-  md.forEach(d=>{
+  focused.forEach(d=>{
     const gapCls = Math.abs(d.gap)>=30 ? 'divflag gap' : 'divflag sync';
     const chg = d.dchg_ind==null?'—':((d.dchg_ind>0?'+':'')+d.dchg_ind+(d.show20 && d.chg20p_ind!=null ? '（'+(d.chg20p_ind>0?'+':'')+d.chg20p_ind+'%）' : '（%不适用）'));
     const nchg = d.dchg_nr==null?'—':((d.dchg_nr>0?'+':'')+d.dchg_nr);
@@ -597,15 +567,10 @@ function drawLink(){
 
 /* ---------- 页脚 ---------- */
 document.getElementById('foot-note').innerHTML =
-  '<b>数据来源与刷新：</b>上下游利润.xlsx（东方嘉信）。本次以<b>刷新后</b>工作簿为数据源（外部链接已用 Excel/COM 重新计算并保存副本；两个外部源文件「橡胶数据库 .xlsx」「橡胶-钢联数据源.xlsx」均存在并成功刷新；其中半钢产能利用率公式引用的「国内需求(周度数据)」在原始路径缺失，实际链接指向存在的「橡胶数据库 .xlsx」，刷新成功但源中 2015 年部分月份取数异常，已显式排除，详见数据质量）。'+
-  '｜ <b>截至日期（分频）：</b>日度/价格/利润类截至 <b>'+P.meta.asof_daily+'</b>；周度经营指标（产能利用率/产量/库存）截至 <b>'+P.meta.asof_weekly+'</b>，二者频率不同、不可混用单一日期掩盖。'+
-  '<br><b>分类：</b>★核心（共10个）= 国内胶农收益、泰国大胶园主日收益、泰国割胶农日收入、泰国加工厂国内生产利润、中国云南全乳交割利润、泰国水杯价差、泰混通关-国内市场价、泰标交NR盘面利润、全钢轮胎利润、半钢轮胎利润；其余为原料价格、汇率、国内制浓乳-全乳价差与下游经营指标（产能利用率/产量/库存），作辅助/联动分析。'+
-  '<br><b>口径说明：</b>泰国胶农收益/割胶工收入按表列“（元/天）”疑已折算人民币；人民币兑泰铢=泰铢/人民币（上升=人民币升值）；美元兑人民币=人民币/美元（上升=美元升值）。全钢/半钢轮胎利润统一单位为<b>元/吨</b>（基于单条轮胎价格、重量、材料成本系数及固定成本假设的<b>理论利润</b>，模型口径待确认，不作实际经营利润引用）；上游两价差仅作<b>事实展示</b>，方向/干胶折算/加工成本未独立核实，不直接推导加工利润优势。'+
-  '<br><b>地区口径差异：</b>产能利用率为“中国（全国）”口径，产量与库存可用天数为“山东”口径，二者不可直接等价比较。'+
-  '<br><b>数据质量（异常排除）：</b>半钢轮胎产能利用率序列含 <b>7 个物理不可能异常值</b>（2015 年 1–8 月部分月份 >100%，最大 298968%），已按“产能利用率取值范围 0–100%”规则<b>从统计与图表中显式排除并标注</b>（非仅靠截尾掩盖），未排除部分均值/分位带按 5–95% 截尾。源外部工作簿口径未独立核实，建议核对源数据。'+
-  '<br><b>严守规则：</b>缺失不填0、不插值；低频不伪造日度；切换对比方式/频率/自定义滞后时相关性与领先滞后均真实重算；相关性/领先滞后仅基于真实匹配样本并标注样本量与周期；领先滞后≠因果；相关矩阵为差分相关、仅纳入重叠样本≥30的对，成员频率不一致时统一聚合到周频并标注；结论区分事实/推测/盘面联动/结构响应/事实对照；盘面联动、背离扫描与相关矩阵不构成价格预测依据，未据利润变化直接预测RU/NR涨跌。未新增任何无数据支持的指标。';
-
-document.getElementById('footer').innerHTML='天然橡胶产业链利润分析 · 升级版 ｜ 数据截至 '+P.meta.asof+' ｜ 由 WorkBuddy 自动生成 ｜ 共 '+countInd()+' 指标 / '+P.linkage.length+' 联动对';
+  '<b>数据来源：</b>上下游利润.xlsx。'+(P.summary.refresh.success?'本次构建已刷新 Excel 外部链接。':'本次构建读取源表已保存的计算值，未在构建时刷新外部链接。')+
+  '<br><b>关键口径：</b>轮胎利润为模型计算的理论值，口径待确认；泰国收益币种折算、上游价差方向及干胶含量也需核对。全国产能利用率与山东产量、库存不可直接等价比较。'+
+  '<br><b>数据质量：</b>产能利用率超出 0–100% 的异常观测已排除，具体数量见对应指标卡片；缺失值未填 0、未插值。'+
+  '<br><b>使用边界：</b>相关性、领先滞后及背离扫描只描述历史样本，不代表因果，也不构成 RU/NR 价格预测。';
 
 /* init */
 renderSummary();
