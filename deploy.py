@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import datetime
+import json
 
 WS = os.path.dirname(os.path.abspath(__file__))
 PY = sys.executable
@@ -20,7 +21,7 @@ MAIN_HTML = '上下游利润_年度季节性图表.html'
 
 def run(cmd, desc, allow_fail=False):
     print(f'\n===== {desc} =====')
-    r = subprocess.run(cmd, cwd=WS, shell=True, capture_output=True,
+    r = subprocess.run(cmd, cwd=WS, shell=isinstance(cmd, str), capture_output=True,
                        text=True, encoding='utf-8', errors='replace')
     out = ((r.stdout or '') + (r.stderr or '')).strip()
     print(out[-2000:] if out else '(no output)')
@@ -28,8 +29,12 @@ def run(cmd, desc, allow_fail=False):
         sys.exit(f'[FAIL] {desc}（退出码 {r.returncode}），流程中止。')
     return r
 
+PUBLISH_FILES = [MAIN_HTML, 'index.html', 'echarts.min.js',
+                 'build_site.py', 'render_html.py', 'verify_consistency.py',
+                 'deploy.py', 'update.command', 'UPDATE_RUNBOOK.md']
+
 def git_dirty():
-    r = subprocess.run('git status --porcelain', cwd=WS, shell=True,
+    r = subprocess.run(['git', 'diff', '--cached', '--name-only', '--', *PUBLISH_FILES], cwd=WS,
                        capture_output=True, text=True, encoding='utf-8', errors='replace')
     return [l for l in (r.stdout or '').splitlines() if l.strip()]
 
@@ -50,6 +55,19 @@ print(f'>>> 校验结果：{mismatch} 不一致 / {total} 项')
 if mismatch > 0:
     sys.exit('[FAIL] 存在不一致项，中止发布。请先排查数据问题。')
 
+# 防止本机源表落后于已发布版本时让页面数据倒退。
+old = subprocess.run(['git', 'show', 'HEAD:' + MAIN_HTML], cwd=WS,
+                     capture_output=True, text=True, encoding='utf-8', errors='replace')
+if old.returncode == 0:
+    old_data = json.loads(old.stdout.split('const P = ', 1)[1].split(';\nconst MONTHS', 1)[0])
+    with open(os.path.join(WS, 'site_data.json'), encoding='utf-8') as f:
+        new_data = json.load(f)
+    for field in ('asof_daily', 'asof_weekly'):
+        previous = old_data['meta'][field]
+        current = new_data['meta'][field]
+        if current < previous:
+            sys.exit(f'[FAIL] {field} 从 {previous} 倒退到 {current}，中止发布。')
+
 # 3) 生成 index.html（GitHub Pages 入口，直接跳转主页面）
 index_path = os.path.join(WS, 'index.html')
 with open(index_path, 'w', encoding='utf-8') as f:
@@ -62,6 +80,7 @@ print('\nSTEP 3/4 已生成 index.html（Pages 入口跳转）')
 
 # 4) git 提交推送
 print('\nSTEP 4/4 git 提交推送')
+run(['git', 'add', '--', *PUBLISH_FILES], 'git add 发布文件')
 dirty = git_dirty()
 if not dirty:
     print('无变更，跳过提交与推送（页面已是最新）。')
@@ -69,9 +88,8 @@ else:
     print(f'变更 {len(dirty)} 项：')
     for l in dirty[:20]:
         print('  ' + l)
-    run('git add -A', 'git add')
     ts = datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
-    run(f'git commit -m "auto: data update {ts}"', 'git commit')
+    run(['git', 'commit', '--only', '-m', f'auto: data update {ts}', '--', *PUBLISH_FILES], 'git commit')
     run('git push origin main', 'git push origin main')
     print('\n>>> 已推送。GitHub Actions 将自动发布到 Pages（约 1-2 分钟生效）。')
 

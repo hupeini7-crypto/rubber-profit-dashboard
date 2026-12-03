@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 import pandas as pd, numpy as np, json, re
-SRC = r'c:\Users\Lenovo\WorkBuddy\20261021112446\上下游利润_refreshed.xlsx'
-P = json.load(open(r'c:\Users\Lenovo\WorkBuddy\20261021112446\site_data.json', encoding='utf-8'))
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent
+P = json.load(open(ROOT / 'site_data.json', encoding='utf-8'))
+SRC = P['meta']['source']
 xl = pd.ExcelFile(SRC)
 def kn(c): return re.sub(r'（[^（）]*）','',c).strip()
 # 重新读 Excel 真值
@@ -48,7 +50,6 @@ print('\n不一致项数:', mismatch, '/', len(rows))
 # 半钢异常专项
 ind=[x for x in P['segments']['下游']['indicators'] if x['name']=='半钢轮胎：产能利用率：中国'][0]
 print('\n半钢 util JSON: latest',ind['stats']['latest'],'@',ind['stats']['latest_date'],'n',ind['stats']['n'],'excluded_n',ind['excluded_n'],'hist_q',ind['stats']['hist_q'],'mean',ind['stats']['mean'])
-se=r"c:\Users\Lenovo\WorkBuddy\20261021112446\上下游利润_refreshed.xlsx"
 s=ex[('下游','半钢轮胎：产能利用率：中国')]
 print('半钢 Excel 原始 n=',len(s),' 排除后 n=',len(s[(s<=100)&(s>=0)]),' 最大值(原始)=',s.max())
 

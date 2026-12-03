@@ -1,5 +1,13 @@
 # 上下游利润仪表板 · 更新运行手册
 
+## macOS 更新入口
+
+在本仓库运行 `./update.command`（首次运行先执行 `chmod +x update.command`）。脚本依次重建数据、渲染页面、校验 34 个指标，然后只提交发布所需文件并推送 `main`。数据源默认是 `/Users/AAA东方嘉信/备份数据/上下游利润.xlsx`；可用 `RUBBER_PROFIT_SOURCE` 环境变量覆盖。
+
+macOS 没有 Windows Excel COM；构建读取源表中已保存的计算值，不会刷新外部链接。页面会明确显示这一状态。源表更新后，先在 Excel 中完成外链刷新并保存，再运行更新入口。若所需 Python 依赖不在 Codex 内置运行时中，请安装 `pandas`、`numpy`、`openpyxl`。
+
+以下 Windows 步骤保留供原 Windows 环境使用。
+
 > 适用场景：`D:\AAA东方嘉信\备份数据\上下游利润.xlsx` 有新数据后，重新生成页面并发布到公网。
 
 ---

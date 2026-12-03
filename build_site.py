@@ -12,20 +12,30 @@
 """
 import pandas as pd, numpy as np, json, math, re, os, time, warnings
 from datetime import date as _date
+from pathlib import Path
 warnings.filterwarnings('ignore')
 np.seterr(all='ignore')
 
-SRC_ORIG = r'D:\AAA东方嘉信\备份数据\上下游利润.xlsx'
-REFRESHED = r'c:\Users\Lenovo\WorkBuddy\20261021112446\上下游利润_refreshed.xlsx'
+ROOT = Path(__file__).resolve().parent
+SRC_ORIG = Path(os.environ.get('RUBBER_PROFIT_SOURCE') or (
+    r'D:\AAA东方嘉信\备份数据\上下游利润.xlsx' if os.name == 'nt'
+    else '/Users/AAA东方嘉信/备份数据/上下游利润.xlsx'))
+REFRESHED = ROOT / '上下游利润_refreshed.xlsx'
 
 # ---------------- 外部链接刷新（COM）----------------
 def refresh_workbook():
-    st = dict(attempted=True, success=False, links=[], source_used=SRC_ORIG, note='')
+    if not SRC_ORIG.is_file():
+        raise FileNotFoundError(f'源表不存在: {SRC_ORIG}')
+    st = dict(attempted=False, success=False, links=[], source_used=str(SRC_ORIG), note='')
+    if os.name != 'nt':
+        st['note'] = 'macOS 未执行 Excel COM 外链刷新；使用源表中已保存的计算值。'
+        return st
+    st['attempted'] = True
     try:
         import win32com.client, urllib.parse
         xl = win32com.client.DispatchEx('Excel.Application')
         xl.Visible = False; xl.DisplayAlerts = False; xl.AskToUpdateLinks = False; xl.EnableEvents = False
-        wb = xl.Workbooks.Open(SRC_ORIG, UpdateLinks=0)
+        wb = xl.Workbooks.Open(str(SRC_ORIG), UpdateLinks=0)
         try:
             links = wb.LinkSources(1) or []
         except Exception:
@@ -40,7 +50,7 @@ def refresh_workbook():
         except Exception as e:
             st['note'] += ' RefreshAll异常:%r;' % e
         try:
-            wb.SaveAs(REFRESHED, FileFormat=51); st['source_used'] = REFRESHED
+            wb.SaveAs(str(REFRESHED), FileFormat=51); st['source_used'] = str(REFRESHED)
         except Exception as e:
             st['note'] += ' SaveAs异常:%r;' % e
         try:
@@ -50,13 +60,10 @@ def refresh_workbook():
         xl.Quit()
     except Exception as e:
         st['note'] += ' COM不可用:%r;' % e
-        if os.path.exists(REFRESHED):
-            st['source_used'] = REFRESHED; st['note'] += ' 使用已存在的刷新副本;'
-        else:
-            st['source_used'] = SRC_ORIG; st['note'] += ' 使用原始文件;'
+        st['source_used'] = str(SRC_ORIG); st['note'] += ' 使用原始文件;'
     # 决定是否使用刷新副本
-    if st['source_used'] == REFRESHED and not os.path.exists(REFRESHED):
-        st['source_used'] = SRC_ORIG
+    if st['source_used'] == str(REFRESHED) and not REFRESHED.exists():
+        st['source_used'] = str(SRC_ORIG)
     return st
 
 REFRESH_STATUS = refresh_workbook()
@@ -725,7 +732,7 @@ def _nan(v):
     return v
 payload=_nan(payload)
 
-with open(r'c:\Users\Lenovo\WorkBuddy\20261021112446\site_data.json','w',encoding='utf-8') as f:
+with open(ROOT / 'site_data.json','w',encoding='utf-8') as f:
     json.dump(payload,f,ensure_ascii=False)
 
 print('REFRESH source_used:',SRC,'success:',REFRESH_STATUS['success'])

@@ -2,8 +2,9 @@
 """渲染增强版 HTML：保留季节性图，新增核心指标历史走势、上游原料分流分析、下游轮胎生产传导分析。
 依赖同目录 echarts.min.js（本地引用，离线可用）。"""
 import json
+from pathlib import Path
 
-with open(r'c:\Users\Lenovo\WorkBuddy\20261021112446\site_data.json', encoding='utf-8') as f:
+with open(Path(__file__).resolve().parent / 'site_data.json', encoding='utf-8') as f:
     P = json.load(f)
 
 DATA_JSON = json.dumps(P, ensure_ascii=False)
@@ -175,7 +176,7 @@ const MONTHS = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','
 const CATNAME = {profit:'理论利润',income:'实际收益',price:'价格',spread:'价差',fx:'汇率',operate:'经营指标'};
 
 document.getElementById('hd-sub').textContent =
-  '日度截至 '+P.meta.asof_daily+' ｜ 周度(经营)截至 '+P.meta.asof_weekly+' ｜ 覆盖 2015–2026 ｜ 生成于 '+P.meta.generated+' ｜ 共 '+countInd()+' 个指标、'+P.linkage.length+' 组联动对 ｜ 数据源已刷新';
+  '日度截至 '+P.meta.asof_daily+' ｜ 周度(经营)截至 '+P.meta.asof_weekly+' ｜ 覆盖 2015–2026 ｜ 生成于 '+P.meta.generated+' ｜ 共 '+countInd()+' 个指标、'+P.linkage.length+' 组联动对 ｜ '+(P.summary.refresh.success?'Excel 外链已刷新':'使用源表已保存数据（外链未在本机刷新）');
 
 function countInd(){let n=0;for(const k in P.segments)n+=P.segments[k].indicators.length;return n;}
 
@@ -618,6 +619,6 @@ onPairChange();
 </html>'''
 
 HTML = HTML.replace('__DATA__', DATA_JSON)
-with open(r'c:\Users\Lenovo\WorkBuddy\20261021112446\上下游利润_年度季节性图表.html','w',encoding='utf-8') as f:
+with open(Path(__file__).resolve().parent / '上下游利润_年度季节性图表.html','w',encoding='utf-8') as f:
     f.write(HTML)
 print('HTML written, size KB:', round(len(HTML)/1024,1))
