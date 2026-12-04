@@ -32,6 +32,9 @@ HTML = r'''<!DOCTYPE html>
   .watch-card { border:1px solid #dbe7ef; border-radius:10px; padding:12px; background:#f8fafc; font-size:13px; line-height:1.6; }
   .watch-card h3 { margin:4px 0 6px; font-size:15px; }
   .watch-card p { margin:5px 0; }
+  .watch-card.improving { border-color:#f2b7b5; background:#fff6f5; --watch-change:#a61b1b; }
+  .watch-card.worsening { border-color:#b9dfc3; background:#f2faf4; --watch-change:#166534; }
+  .watch-status, .watch-change { color:var(--watch-change, #475569); font-weight:700; }
   .review-label { font-size:12px; color:#475569; }
   .review-title { margin:18px 0 8px; font-size:15px; color:#0f4c81; }
   .review-table { overflow-x:auto; }
@@ -208,15 +211,18 @@ function renderSummary(){
   const watchScore=d=>Math.max(Math.abs(d.hist_q-50), 2*Math.abs(d.chg20_q ?? 0));
   const items=[select('上游'),select('中游'),...s.core.filter(d=>d.sheet==='下游' && d.cat==='profit')].filter(Boolean);
   document.getElementById('watch-cards').innerHTML=items.map(d=>{
+    const trend=d.chg20>0 ? ' improving' : d.chg20<0 ? ' worsening' : '';
     const tire=d.name.startsWith('全钢') ? '全钢' : '半钢';
     const check=d.sheet==='下游'
       ? '<a href="#downstream-op">核对'+tire+'开工、产量与库存</a>'
       : d.sheet==='上游' ? '<a href="#upstream-spread">核对原料价格与价差</a>'
       : '<a href="#driver-review" data-expand-driver>核对海外报价、汇率与盘面</a>';
-    return '<article class="watch-card"><span class="review-label">'+d.sheet+' · '+CATNAME[d.cat]+
-      (d.unconfirmed?' · 口径待确认':'')+'</span><h3>'+indicatorLink(d.sheet,d.name)+' · '+profitStatus(d)+'</h3>'+
-      '<p><strong>'+d.latest+' '+d.unit+'</strong> ｜ 历史分位 '+d.hist_q+'%<br>近20日变化 '+signed(d.chg20)+
-      (d.chg20==null?'':' '+d.unit)+' ｜ 截至 '+d.asof+'</p><p>'+check+'</p></article>';
+    return '<article class="watch-card'+trend+'"><span class="review-label">'+d.sheet+' · '+CATNAME[d.cat]+
+      (d.unconfirmed?' · 口径待确认':'')+'</span><h3>'+indicatorLink(d.sheet,d.name)+
+      ' · <span class="watch-status">'+profitStatus(d)+'</span></h3>'+
+      '<p><strong>'+d.latest+' '+d.unit+'</strong> ｜ 历史分位 '+d.hist_q+'%<br>近20日变化 '+
+      '<span class="watch-change">'+signed(d.chg20)+(d.chg20==null?'':' '+d.unit)+'</span> ｜ 截至 '+d.asof+
+      '</p><p>'+check+'</p></article>';
   }).join('');
   document.querySelector('[data-expand-driver]')?.addEventListener('click',()=>{
     document.getElementById('driver-review').open=true;
