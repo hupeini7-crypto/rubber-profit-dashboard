@@ -84,7 +84,7 @@ META = {
  ('上游','泰国杯胶价格'): dict(cat='price', unit='泰铢/公斤(推断)', is_core=False, better='neutral', unconfirmed=False,
       caliber='泰国杯胶（原料）价格，上游收益的成本/售价端辅助指标；单位按泰国市场惯例推断为泰铢/公斤'),
  ('上游','人民币兑泰铢'): dict(cat='fx', unit='泰铢/人民币', is_core=False, better='neutral', unconfirmed=False,
-      caliber='汇率：数值=1元人民币可兑换的泰铢数。上升=人民币升值/泰铢走弱（泰国收益折算人民币增加）；下降=相反'),
+      caliber='1 元人民币可兑换的泰铢数。泰铢收入不变时，折算人民币＝泰铢收入÷该汇率。'),
  ('上游','国内胶水价格'): dict(cat='price', unit='元/吨', is_core=False, better='neutral', unconfirmed=False,
       caliber='国内胶水（原料）价格，上游收益与交割利润的成本端辅助指标'),
  ('上游','泰国水杯价差'): dict(cat='spread', unit='泰铢/公斤', is_core=True, better='neutral', unconfirmed=False,
@@ -429,107 +429,86 @@ for pid,sa,xc,sb,yc in LINK_PAIRS:
                         def_freq=df, modes=modes))
 
 # ---------------- 盘面 vs 产业背离扫描（P1：利润/产量/开工/库存与盘面价格的背离与变化）----------------
-NR_NAME='NR收盘价'
-def nr_q_chg():
-    sx=series.get(('中游',NR_NAME))
-    if sx is None or sx.dropna().empty: return None,None,None
-    st=stats_of(sx,('中游',NR_NAME))
-    return st['hist_q'], st['chg20'], st['chg20p']
-def div_text(name,q,nrq,gap,dchg,nrchg,dirstr,flag,unit):
-    if '收益' in name or '收入' in name: tag='收益'
-    elif '利润' in name: tag='利润'
-    elif '价差' in name or '通关' in name: tag='价差'
-    elif '产能利用率' in name: tag='开工'
-    elif '产量' in name: tag='产量'
-    else: tag='库存'
-    base='产业指标 <b>%s</b> 历史分位 %s%% vs NR收盘价 %s%%（分位差 %+.1f）→ %s。' % (name,q,nrq,gap,flag)
-    interp={
-      '收益':'上游收益与盘面同向通常对应原料成本支撑强化；背离提示成本端与盘面定价分化。',
-      '利润':'加工/轮胎利润与盘面背离提示环节盈亏与盘面定价分化：利润分位高而盘面弱，或为成本支撑难向下游与盘面传导；利润分位低而盘面强，盘面或已计入未来改善预期。',
-      '价差':'进口/通关价差与盘面背离提示进口盈亏与盘面定价分化：价差分位高而盘面弱，进口利润兑现存疑。',
-      '开工':'开工率与盘面背离提示实体景气与盘面定价脱节：开工强而盘面弱，需求好但盘面被预期/宏观压制。',
-      '产量':'产量与盘面背离提示供给投放与盘面定价脱节：产量高而盘面弱，供应压力未在盘面充分定价。',
-      '库存':'库存与盘面背离提示库存压力与盘面定价脱节：库存高而盘面强，盘面或定价未来去库预期。',
-    }[tag]
-    dir_txt=''
-    if dirstr=='背离' and dchg is not None and nrchg is not None:
-        dir_txt='近20日方向背离（产业指标 %s%+.2f %s，NR %s%+.0f 元/吨）。' % ('+' if dchg>0 else '', dchg, unit, '+' if nrchg>0 else '', nrchg)
-    elif dirstr:
-        dir_txt='近20日方向：%s。' % dirstr
-    return base+interp+dir_txt+'（相关性≠因果，不构成价格预测）'
+def comparison_window(observations, days, weekly=False):
+    """只比较所有指标共有的起止日期。周度采用周五结束的周。"""
+    if not observations or any(s.empty for s in observations.values()):
+        return None
+    cutoff = min(s.index.max() for s in observations.values())
+    values = {
+        name: (s.resample('W-FRI').mean().dropna() if weekly else s)
+        for name, s in observations.items()
+    }
+    joined = pd.concat(values, axis=1, join='inner').dropna().loc[:cutoff]
+    if joined.empty or cutoff - joined.index[-1] > pd.Timedelta(days=7):
+        return None
+    end = joined.index[-1]
+    target = end - pd.Timedelta(days=days)
+    prior = joined.loc[:target]
+    start = prior.index[-1] if not prior.empty else None
+    if start is not None and (target - start > pd.Timedelta(days=7) or (weekly and start != target)):
+        start = None
+    metrics = {}
+    for name, s in values.items():
+        latest = float(joined.loc[end, name])
+        change = latest - float(joined.loc[start, name]) if start is not None else None
+        metrics[name] = dict(latest=round(latest, 4), chg=round(change, 4) if change is not None else None,
+                             q=round(float((s.loc[:end] <= latest).mean() * 100), 1))
+    return dict(start=str(start.date()) if start is not None else None, end=str(end.date()), metrics=metrics)
+
+
+NR_DEADBAND = {'income': 5, 'profit': 50, 'spread': 20, 'operate': {'%': 0.5, '万条': 1, '天': 0.5}}
+NR_THRESHOLD = 50
+
+
+def change_direction(change, threshold):
+    if change is None:
+        return None
+    if abs(change) <= threshold:
+        return 0
+    return 1 if change > 0 else -1
+
+
 def divergence_scan():
     out=[]
-    nrq,nrchg,_ = nr_q_chg()
-    if nrq is None: return out
-    for pid,sa,xc,sb,yc in NR_PAIRS:
-        sx=series.get((sa,xc))
-        if sx is None or sx.dropna().empty: continue
-        st=stats_of(sx,(sa,xc))
-        q=st['hist_q']; dchg=st['chg20']; show=st['show20']; dp=st['chg20p']
-        gap=round(q-nrq,1)
-        if gap>=30: flag='产业强/盘面弱'
-        elif gap<=-30: flag='盘面强/产业弱'
-        else: flag='同步'
-        dirstr=None
-        if dchg is not None and nrchg is not None:
-            ds=1 if dchg>0 else (-1 if dchg<0 else 0); dn=1 if nrchg>0 else (-1 if nrchg<0 else 0)
-            if ds!=0 and dn!=0: dirstr='同向' if ds==dn else '背离'
-            elif ds==0 and dn!=0: dirstr='指标平稳/盘面%s' % ('上行' if dn>0 else '下行')
-            elif ds!=0 and dn==0: dirstr='指标%s/盘面平稳' % ('上行' if ds>0 else '下行')
-            else: dirstr='双双平稳'
-        text=div_text(xc,q,nrq,gap,dchg,nrchg,dirstr,flag,UNIT.get(xc,''))
-        out.append(dict(name=xc, unit=UNIT.get(xc,''), q_ind=round(q,1), q_nr=round(nrq,1), gap=gap,
-                        dchg_ind=(round(dchg,2) if dchg is not None else None),
-                        chg20p_ind=(round(dp,2) if (dp is not None and show) else None),
-                        show20=bool(show),
-                        dchg_nr=(round(nrchg,2) if nrchg is not None else None),
-                        dir=dirstr, flag=flag, text=text))
+    for _, sa, xc, sb, yc in NR_PAIRS:
+        xkey, ykey = (sa, xc), (sb, yc)
+        if xkey not in series or ykey not in series:
+            continue
+        weekly = is_weekly_pair(xc, yc)
+        window = comparison_window({xc: filt(series[xkey], xkey), yc: filt(series[ykey], ykey)},
+                                   days=28 if weekly else 20, weekly=weekly)
+        if window is None:
+            out.append(dict(name=xc, sheet=sa, weekly=weekly, end=None))
+            continue
+        x, nr = window['metrics'][xc], window['metrics'][yc]
+        unit = UNIT[xc]
+        floor = NR_DEADBAND[CAT[xc]]
+        threshold = floor[unit] if weekly else floor
+        dx, dn = change_direction(x['chg'], threshold), change_direction(nr['chg'], NR_THRESHOLD)
+        gap = round(x['q'] - nr['q'], 1)
+        direction = '样本不足'
+        if dx is not None and dn is not None:
+            if dx * dn < 0:
+                direction = '反向'
+            elif dx * dn > 0:
+                direction = '同向'
+            else:
+                direction = '一方变化较小' if dx or dn else '双方变化较小'
+        out.append(dict(name=xc, sheet=sa, unit=unit, weekly=weekly, start=window['start'], end=window['end'],
+                        q_ind=x['q'], q_nr=nr['q'], gap=gap, dchg_ind=x['chg'], dchg_nr=nr['chg'],
+                        direction=direction, threshold=threshold))
+    out.sort(key=lambda d: (d.get('direction') == '反向', abs(d.get('gap', 0))), reverse=True)
     return out
 market_divergence=divergence_scan()
-# NR 盘面基准信息（供页面背离扫描区块展示）
-_nrq,_nrchg,_nrchgp = nr_q_chg()
-nr_scan = (dict(q=round(_nrq,1), chg20=(round(_nrchg,2) if _nrchg is not None else None),
-                chg20p=(round(_nrchgp,2) if _nrchgp is not None else None)) if _nrq is not None else None)
-
 # ---------------- 研究摘要 ----------------
 core=[]
 for (s,c),m in META.items():
     if m['is_core'] and (s,c) in series:
         st=stats_of(series[(s,c)],(s,c))
-        core.append(dict(sheet=s,name=c,hist_q=st['hist_q'],chg20=st['chg20'],chg20p=st['chg20p'],
+        core.append(dict(sheet=s,name=c,cat=m['cat'],asof=st['latest_date'],prev=st['chg20_prev'],
+                         hist_q=st['hist_q'],chg20=st['chg20'],chg20p=st['chg20p'],
                          show20=st['show20'],chg20_q=st['chg20_q'],unit=m['unit'],latest=st['latest'],
                          anomaly=st['anomaly'],unconfirmed=m.get('unconfirmed',False)))
-strong=max(core,key=lambda d:d['hist_q']); weak=min(core,key=lambda d:d['hist_q'])
-movers=[d for d in core if d['chg20_q'] is not None]
-movers_up=sorted(movers,key=lambda d:-d['chg20_q'])[:3]
-movers_down=sorted(movers,key=lambda d:d['chg20_q'])[:3]
-
-def q_of(name):
-    for d in core:
-        if d['name']==name: return d['hist_q']
-    return None
-q_up=q_of('国内胶农收益'); q_mid=q_of('泰标交NR盘面利润'); q_down=q_of('全钢轮胎利润')
-def divergence_weeks(s_up,s_down,thr=30):
-    a=s_up.resample('W').mean().dropna(); b=s_down.resample('W').mean().dropna()
-    au=s_up.dropna().values.astype(float); bu=s_down.dropna().values.astype(float)
-    idx=a.index.intersection(b.index); gap={}
-    for dt in idx:
-        pu=float((au<=a.loc[dt]).mean()*100); pb=float((bu<=b.loc[dt]).mean()*100); gap[dt]=pu-pb
-    streak=0; since=None
-    for dt in reversed(idx):
-        if gap[dt]>=thr: streak+=1; since=dt
-        else: break
-    return streak,(str(since.date()) if since else None),thr
-div_weeks=None; div_since=None
-if (('上游','国内胶农收益') in series) and (('下游','全钢轮胎利润') in series):
-    div_weeks,div_since,_=divergence_weeks(series[('上游','国内胶农收益')],series[('下游','全钢轮胎利润')])
-if q_up is not None and q_down is not None:
-    gap=q_up-q_down
-    if gap>=30: divergence_text=('上游收益处于历史高位而下游轮胎利润处于低位，利润分配向上游倾斜，反映原料强、终端弱的结构性背离（推测：成本端强势挤压下游，需观察轮胎开工与替换需求验证）。')
-    elif gap<=-30: divergence_text=('下游轮胎利润相对上游收益偏高，利润分配向下游倾斜（推测：需结合终端需求与轮胎提价验证）。')
-    else: divergence_text=None
-else: gap=None; divergence_text=None
-
 # 驱动指标变化对照（描述性，非归因）
 DRIVERS={
  '国内胶农收益':[('上游','国内胶水价格','售价端')],
@@ -538,37 +517,32 @@ DRIVERS={
  '泰国加工厂国内生产利润':[('上游','泰国杯胶价格','成本端')],
  '中国云南全乳交割利润':[('上游','国内胶水价格','成本端'),('下游','现货泰混价格','成品/替代')],
  '泰标交NR盘面利润':[('中游','近港美金泰标','成本端'),('中游','美元兑人民币','折算'),('中游','NR收盘价','成品端')],
- '全钢轮胎利润':[('下游','现货泰混价格','天胶成本'),('下游','顺丁橡胶：BR9000：市场价：华东地区','合成胶成本'),('下游','炭黑：N220：市场价：山东','辅料成本')],
- '半钢轮胎利润':[('下游','现货泰混价格','天胶成本'),('下游','顺丁橡胶：BR9000：市场价：华东地区','合成胶成本')],
+ '全钢轮胎利润':[('下游','全钢轮胎：600花纹：12R22.5-16PR：市场价：山东：玲珑轮胎','成品价'),('下游','现货泰混价格','天胶成本'),('下游','顺丁橡胶：BR9000：市场价：华东地区','合成胶成本'),('下游','炭黑：N220：市场价：山东','辅料成本')],
+ '半钢轮胎利润':[('下游','半钢轮胎：990花纹：205/55R16：批发价格：山东：森麒麟轮胎','成品价'),('下游','现货泰混价格','天胶成本'),('下游','顺丁橡胶：BR9000：市场价：华东地区','合成胶成本')],
 }
-def role_effect(role,dc):
-    if role in ('成本端','天胶成本','合成胶成本','辅料成本'): return '成本上行→模型利润承压' if dc>0 else ('成本回落→模型利润改善' if dc<0 else '持平')
-    if role in ('售价端','成品端','成品/替代'): return '售价上行→模型利润改善' if dc>0 else ('售价下行→模型利润承压' if dc<0 else '持平')
-    return '持平'
 def fx_effect(dname,dc):
-    if dname=='人民币兑泰铢': return '人民币走强→泰国收益折算增加' if dc>0 else ('人民币走弱→折算减少' if dc<0 else '持平')
-    if dname=='美元兑人民币': return '人民币走弱→进口成本上升' if dc>0 else ('人民币走强→进口成本下降' if dc<0 else '持平')
-    return '持平'
-driver_details={}
-for name,dlist in DRIVERS.items():
-    key=[k for k in core if k['name']==name]
-    pstat=stats_of(series[([ (s,c) for (s,c),m in META.items() if c==name][0])],([ (s,c) for (s,c),m in META.items() if c==name][0]))
-    pc=pstat['chg20']; items=[]
-    for sa,xc,role in dlist:
-        sx=series.get((sa,xc))
-        if sx is None: continue
-        dc=stats_of(sx,(sa,xc))['chg20']
-        if dc is None: continue
-        eff=fx_effect(xc,dc) if role=='折算' else role_effect(role,dc)
-        items.append(dict(dname=xc,role=role,dchg20=dc,unit=UNIT.get(xc,''),effect=eff))
-    driver_details[name]=dict(pchg20=pc,unit='',items=items)
-for name,dd in driver_details.items():
-    dd['unit']=next((d['unit'] for d in core if d['name']==name),'')
+    if dc == 0:
+        return '汇率持平'
+    if dname == '人民币兑泰铢':
+        return '同额泰铢折算人民币减少' if dc > 0 else '同额泰铢折算人民币增加'
+    return '同额美元折算人民币增加' if dc > 0 else '同额美元折算人民币减少'
 
-seg_avg_q={}
-for s in SHEET_ORDER:
-    qs=[d['hist_q'] for d in core if d['sheet']==s]
-    seg_avg_q[s]=round(float(np.mean(qs)),1) if qs else None
+driver_details={}
+for item in core:
+    key = (item['sheet'], item['name'])
+    for sheet, name, role in DRIVERS.get(item['name'], []):
+        driver_key = (sheet, name)
+        if driver_key not in series:
+            continue
+        window = comparison_window({key[1]: filt(series[key], key), name: filt(series[driver_key], driver_key)}, 20)
+        if window is None or window['start'] is None:
+            continue
+        metrics = window['metrics']
+        change = metrics[name]['chg']
+        driver_details.setdefault(item['name'], []).append(dict(
+            sheet=sheet, name=name, role=role, chg=change, unit=UNIT[name],
+            profit_chg=metrics[key[1]]['chg'], start=window['start'], end=window['end'],
+            note=fx_effect(name, change) if role == '折算' else ''))
 
 # 上游原料分流（价差事实展示）
 def spread_of(name):
@@ -582,16 +556,16 @@ upstream_spread={nm:spread_of(nm) for nm in ['泰国水杯价差','国内制浓�
 
 # 下游轮胎生产传导
 def op_block(tire):
-    out={}
-    p=series.get(('下游',tire+'轮胎利润'))
-    if p is not None:
-        st=stats_of(p,('下游',tire+'轮胎利润'))
-        out['profit']=dict(hist_q=st['hist_q'],chg20=st['chg20'],show20=st['show20'],chg20p=st['chg20p'],latest=st['latest'],unit=UNIT.get(tire+'轮胎利润',''))
-    for metric,key in [('util','产能利用率：中国'),('out','产量：山东'),('inv','库存可用天数：山东')]:
-        s=series.get(('下游',tire+'轮胎：'+key))
-        if s is not None:
-            d,lat=recent_change(s,28)
-            out[metric]=dict(latest=lat,unit=UNIT.get(tire+'轮胎：'+key,''),chg=d,asof=str(s.dropna().index.max().date()))
+    names = dict(profit=tire+'轮胎利润', util=tire+'轮胎：产能利用率：中国',
+                 out=tire+'轮胎：产量：山东', inv=tire+'轮胎：库存可用天数：山东')
+    observations = {metric: filt(series[('下游', name)], ('下游', name))
+                    for metric, name in names.items() if ('下游', name) in series}
+    out = dict(names=names, window=None, latest={})
+    if len(observations) == len(names):
+        out['window'] = comparison_window(observations, 28, weekly=True)
+    for metric, s in observations.items():
+        if not s.empty:
+            out['latest'][metric] = dict(asof=str(s.index[-1].date()), value=round(float(s.iloc[-1]), 4))
     return out
 downstream_op={t:op_block(t) for t in ['全钢','半钢']}
 
@@ -615,10 +589,11 @@ def month_window_analysis():
         fallback=True
         prev_end = pd.Timestamp(wyr, wmon, 1) - pd.Timedelta(days=1)
         wyr, wmon, wday = prev_end.year, prev_end.month, int(prev_end.day)
-    years=[2023,2024,2025]
+    years=list(range(wyr - 3, wyr))
     for name in TIRE_LIST:
-        ss=series.get(('下游',name))
-        if ss is None: continue
+        key=('下游',name)
+        if key not in series: continue
+        ss=filt(series[key],key)
         res={}; ns={}
         for yr in years+[wyr]:
             sub=ss[(ss.index.year==yr)&(ss.index.month==wmon)&(ss.index.day<=wday)].dropna()
@@ -633,7 +608,7 @@ def month_window_analysis():
     note=('窗口随数据更新自动推进：当前窗口 = <b>%s</b>（周度经营指标截至 %s）。'%(win_desc,asof_weekly)) + \
          ('当月有效观测尚少（最少指标 n=%d<2），已自动回退到<b>上一个完整月份</b>保证样本可比。'%min_cnt if fallback else '') + \
          '窗口内取该年该月 1 日至窗口日的有效观测均值；往年取同月同日范围（同口径对齐）。若窗口覆盖 10 月，注意 10月1–7日国庆假期所在周观测数可能减少；跨年窗口比较需注意节假日错位与统计周期差异，不能据此直接判定趋势突变。'
-    meta=dict(year=wyr, month=wmon, day=wday, fallback=fallback, desc=win_desc, min_cnt=min_cnt)
+    meta=dict(year=wyr, prior_years=years, month=wmon, day=wday, fallback=fallback, desc=win_desc, min_cnt=min_cnt)
     return out, note, meta
 
 month_window, month_note, month_window_meta = month_window_analysis()
@@ -685,11 +660,9 @@ corr_matrix=corr_matrix_analysis()
 
 summary=dict(
     asof=str(max([v for v in asof.values()])), asof_daily=str(asof_daily), asof_weekly=str(asof_weekly),
-    strongest=strong, weakest=weak, movers_up=movers_up, movers_down=movers_down,
-    divergence=(divergence_text,round(gap,1) if gap is not None else None,div_weeks,div_since),
-    driver_details=driver_details, seg_avg_q=seg_avg_q, core=core, upstream_spread=upstream_spread,
+    driver_details=driver_details, core=core, upstream_spread=upstream_spread,
     downstream_op=downstream_op, month_window=month_window, month_note=month_note, month_window_meta=month_window_meta,
-    market_divergence=market_divergence, nr_scan=nr_scan, corr_matrix=corr_matrix, refresh=REFRESH_STATUS)
+    market_divergence=market_divergence, corr_matrix=corr_matrix, refresh=REFRESH_STATUS)
 
 # ---------------- 组装指标数据 ----------------
 segments={}
@@ -737,10 +710,6 @@ with open(ROOT / 'site_data.json','w',encoding='utf-8') as f:
 
 print('REFRESH source_used:',SRC,'success:',REFRESH_STATUS['success'])
 print('core profits:',len(core),[d['name'] for d in core])
-print('strongest:',strong['name'],strong['hist_q'],'| latest',strong['latest'])
-print('weakest:',weak['name'],weak['hist_q'],'| latest',weak['latest'])
-print('movers_up(by 分位变化):',[(d['name'],d['chg20_q']) for d in movers_up])
-print('movers_down(by 分位变化):',[(d['name'],d['chg20_q']) for d in movers_down])
 print('asof_daily',asof_daily,'asof_weekly',asof_weekly)
 print('EXCL counts:',{k[1]:len(v) for k,v in EXCL.items()})
 print('month_window items:',len(month_window),'| window:',month_window_meta['desc'],'| fallback:',month_window_meta['fallback'])

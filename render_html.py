@@ -26,20 +26,22 @@ HTML = r'''<!DOCTYPE html>
   .sec h2 { font-size:18px; border-left:5px solid #1f7a8c; padding-left:11px; margin:0 0 14px; color:#0f4c81; }
   .note { font-size:12px; color:#64748b; line-height:1.7; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; }
   .disclaim { font-size:11.5px; color:#94a3b8; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:14px; margin-bottom:6px; }
-  .kpi { border-radius:10px; padding:14px; color:#fff; }
-  .kpi.strong { background:linear-gradient(135deg,#0e7c66,#1fae8a); }
-  .kpi.weak { background:linear-gradient(135deg,#a83232,#d35b5b); }
-  .kpi.mid { background:linear-gradient(135deg,#2563a8,#3b82c4); }
-  .kpi .lab { font-size:12px; opacity:.9; }
-  .kpi .val { font-size:22px; font-weight:700; margin:4px 0; }
-  .kpi .sub { font-size:11.5px; opacity:.92; }
+  .review-nav { display:flex; flex-wrap:wrap; gap:6px 16px; margin-bottom:14px; font-size:13px; }
+  .review-nav a, .watch-card a, .review-table a { color:#0f4c81; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:14px; }
+  .watch-card { border:1px solid #dbe7ef; border-radius:10px; padding:12px; background:#f8fafc; font-size:13px; line-height:1.6; }
+  .watch-card h3 { margin:4px 0 6px; font-size:15px; }
+  .watch-card p { margin:5px 0; }
+  .review-label { font-size:12px; color:#475569; }
+  .review-title { margin:18px 0 8px; font-size:15px; color:#0f4c81; }
+  .review-table { overflow-x:auto; }
+  .review-table table { margin:0; }
+  .review-detail { margin:12px 0; font-size:13px; }
+  .review-detail summary { cursor:pointer; color:#0f4c81; font-weight:600; margin-bottom:8px; }
   .mov { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:8px; }
   .movbox { background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; }
   .movbox h4 { margin:0 0 6px; font-size:13px; }
   .movbox .up { color:#0e7c66; } .movbox .down { color:#a83232; }
-  .movbox li { font-size:12px; margin:3px 0; }
-  .diverge { margin-top:12px; padding:12px 14px; border-radius:9px; background:#fff7ed; border:1px solid #fed7aa; font-size:13px; line-height:1.7; }
   .drivers { margin-top:12px; }
   .drivers table { width:100%; border-collapse:collapse; font-size:12px; }
   .drivers th,.drivers td { border:1px solid #e2e8f0; padding:6px 8px; text-align:left; vertical-align:top; }
@@ -50,7 +52,6 @@ HTML = r'''<!DOCTYPE html>
   .tag.nr { background:#ffe4e6; color:#9f1239; }
   .divflag { font-size:12px; font-weight:600; }
   .divflag.gap { color:#b45309; background:#fef3c7; border-radius:6px; padding:1px 6px; }
-  .divflag.sync { color:#475569; }
   .tag.warn { background:#fee2e2; color:#991b1b; }
   .seg { margin-bottom:10px; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(440px,1fr)); gap:16px; }
@@ -95,17 +96,20 @@ HTML = r'''<!DOCTYPE html>
 
   <!-- 一、产业链利润观察 -->
   <div class="sec">
-    <h2>产业链利润观察 <span class="tag fact">事实</span><span class="tag guess">推测</span></h2>
-    <div class="cards" id="kpi-cards"></div>
-      <div class="mov">
-      <div class="movbox"><h4 class="up">近期改善 Top3（历史分位变化，跨指标可比）</h4><ul id="mov-up"></ul></div>
-      <div class="movbox"><h4 class="down">近期恶化 Top3（历史分位变化，跨指标可比）</h4><ul id="mov-down"></ul></div>
-    </div>
-    <div id="diverge"></div>
-    <div class="drivers">
-      <h4 style="font-size:13px;margin:14px 0 6px;color:#334155;">驱动指标变化对照（描述性，非归因、非因果）</h4>
-      <table id="driver-tbl"><thead><tr><th>核心利润指标</th><th>单位</th><th>历史分位</th><th>近20日变化</th><th>主要对照指标（近20日变化与方向，描述性）</th></tr></thead><tbody></tbody></table>
-    </div>
+    <h2>本期利润追踪</h2>
+    <nav class="review-nav" aria-label="分析导航">
+      <a href="#driver-review">利润变化对照</a><a href="#upstream-spread">上游价差</a>
+      <a href="#downstream-op">轮胎经营</a><a href="#nr-divergence">NR 背离</a><a href="#ind-sec">全部指标</a>
+    </nav>
+    <div class="cards" id="watch-cards"></div>
+    <p class="note" id="nr-watch" hidden></p>
+    <details class="review-detail" id="driver-review">
+      <summary>查看售价、成本与汇率对照</summary>
+      <p class="review-label">每行使用利润与对照指标共有的起止日期。因指标更新节奏不同，每行日期可能不同。表中列出同期变化，利润贡献需以已核实的公式和系数另算。</p>
+      <div class="drivers review-table" tabindex="0" aria-label="利润与对照指标同期变化">
+        <table id="driver-tbl"><thead><tr><th>利润／收益</th><th>共同窗口</th><th>利润／收益变化</th><th>售价、成本或汇率变化</th></tr></thead><tbody></tbody></table>
+      </div>
+    </details>
     <div id="upstream-spread"></div>
     <div id="downstream-op"></div>
   </div>
@@ -118,8 +122,8 @@ HTML = r'''<!DOCTYPE html>
   </div>
 
   <!-- 三、盘面 vs 产业背离扫描 -->
-  <div class="sec">
-    <h2>盘面 vs 产业背离扫描 <span class="tag nr">盘面联动</span><span class="tag guess">推测</span></h2>
+  <div class="sec" id="nr-divergence">
+    <h2>NR 盘面与产业背离</h2>
     <div class="note" id="div-note"></div>
     <div class="drivers" id="div-scan"></div>
   </div>
@@ -177,127 +181,143 @@ document.getElementById('hd-sub').textContent =
 function countInd(){let n=0;for(const k in P.segments)n+=P.segments[k].indicators.length;return n;}
 
 /* ---------- 摘要 ---------- */
+function fmt(v){ return v==null ? '—' : v; }
+function signed(v){ return v==null ? '—' : (v>0 ? '+' : '')+v; }
+function indicatorId(sheet, name){ return 'indicator-'+sheet+'-'+name; }
+function indicatorLink(sheet, name, label=name){
+  return '<a href="#'+encodeURIComponent(indicatorId(sheet,name))+'">'+label+'</a>';
+}
+
+function profitStatus(d){
+  if(d.cat==='profit'){
+    if(d.prev<0 && d.latest>0) return '由亏转盈';
+    if(d.prev>0 && d.latest<0) return '由盈转亏';
+    if(d.latest===0) return '达到盈亏平衡';
+    if(d.prev!=null && d.latest<0 && d.chg20) return d.chg20>0 ? '亏损收窄' : '亏损扩大';
+    if(d.latest<0) return '仍在亏损';
+  }
+  const label=d.cat==='income' ? '收益' : '利润';
+  if(d.chg20==null) return '近期变化样本不足';
+  return label+(d.chg20===0?'持平':d.chg20>0?'回升':'下降');
+}
+
 function renderSummary(){
   const s=P.summary;
-  const cards=document.getElementById('kpi-cards');
-  cards.innerHTML =
-    kpi('strong','当前利润最强环节', s.strongest.name, '历史分位 '+s.strongest.hist_q+'% ｜ '+s.strongest.latest+' '+s.strongest.unit)+
-    kpi('weak','当前利润最弱环节', s.weakest.name, '历史分位 '+s.weakest.hist_q+'% ｜ '+s.weakest.latest+' '+s.weakest.unit);
-  const up=document.getElementById('mov-up'), down=document.getElementById('mov-down');
-  up.innerHTML = s.movers_up.map(moverLi).join('');
-  down.innerHTML = s.movers_down.map(moverLi).join('');
-  if(s.divergence && s.divergence[0]){
-    document.getElementById('diverge').innerHTML = '<div class="diverge"><b>上下游利润背离：</b>'+s.divergence[0]+
-      ' <span class="tag guess">推测</span><br><span class="disclaim">分位差 '+s.divergence[1]+' 个百分点（上游 '+qUp()+'% vs 下游 '+qDown()+'%）；该背离已持续约 '+s.divergence[2]+' 周（自 '+s.divergence[3]+'）。</span></div>';
-  }
-  const tb=document.querySelector('#driver-tbl tbody');
-  tb.innerHTML = s.core.map(d=>{
-    const dd = s.driver_details[d.name]||{items:[]};
-    const drv = dd.items.map(it=> it.dname+' '+(it.dchg20>0?'+':'')+it.dchg20+' '+it.unit+' → <b>'+it.effect+'</b>').join('；');
-    const chgTxt = (d.chg20==null)?'—':((d.chg20>0?'+':'')+d.chg20+' '+d.unit+(d.show20?(' ('+(d.chg20p>0?'+':'')+d.chg20p+'%)'):' （%不适用）'));
-    const chgCls = d.chg20>0?'up':(d.chg20<0?'down':'neutral');
-    return '<tr><td>'+d.name+(d.unconfirmed?' <span class="tag warn">口径待确认</span>':'')+'</td><td>'+d.unit+'</td><td>'+d.hist_q+'%</td><td class="'+chgCls+'">'+chgTxt+'</td><td>'+drv+'</td></tr>';
+  const select=(sheet)=>s.core.filter(d=>d.sheet===sheet && ['profit','income'].includes(d.cat))
+    .sort((a,b)=>watchScore(b)-watchScore(a))[0];
+  const watchScore=d=>Math.max(Math.abs(d.hist_q-50), 2*Math.abs(d.chg20_q ?? 0));
+  const items=[select('上游'),select('中游'),...s.core.filter(d=>d.sheet==='下游' && d.cat==='profit')].filter(Boolean);
+  document.getElementById('watch-cards').innerHTML=items.map(d=>{
+    const tire=d.name.startsWith('全钢') ? '全钢' : '半钢';
+    const check=d.sheet==='下游'
+      ? '<a href="#downstream-op">核对'+tire+'开工、产量与库存</a>'
+      : d.sheet==='上游' ? '<a href="#upstream-spread">核对原料价格与价差</a>'
+      : '<a href="#driver-review" data-expand-driver>核对海外报价、汇率与盘面</a>';
+    return '<article class="watch-card"><span class="review-label">'+d.sheet+' · '+CATNAME[d.cat]+
+      (d.unconfirmed?' · 口径待确认':'')+'</span><h3>'+indicatorLink(d.sheet,d.name)+' · '+profitStatus(d)+'</h3>'+
+      '<p><strong>'+d.latest+' '+d.unit+'</strong> ｜ 历史分位 '+d.hist_q+'%<br>近20日变化 '+signed(d.chg20)+
+      (d.chg20==null?'':' '+d.unit)+' ｜ 截至 '+d.asof+'</p><p>'+check+'</p></article>';
   }).join('');
+  document.querySelector('[data-expand-driver]')?.addEventListener('click',()=>{
+    document.getElementById('driver-review').open=true;
+  });
+
+  const highlights=nrHighlights(s.market_divergence);
+  const nrWatch=document.getElementById('nr-watch');
+  nrWatch.hidden=highlights.length===0;
+  nrWatch.innerHTML='<a href="#nr-divergence">NR 关注</a> '+highlights.map(d=>
+    d.name+'（分位差 '+signed(d.gap)+' 个百分点 · '+d.direction+'）').join('、');
+
+  const rows=s.core.flatMap(d=>(s.driver_details[d.name]||[]).map(x=>
+    '<tr><td>'+indicatorLink(d.sheet,d.name)+'</td><td>'+x.start+' 至 '+x.end+
+    '</td><td>'+signed(x.profit_chg)+' '+d.unit+'</td><td>'+x.role+' · '+indicatorLink(x.sheet,x.name)+' '+
+    signed(x.chg)+' '+x.unit+(x.note?' · '+x.note:'')+'</td></tr>'));
+  document.querySelector('#driver-tbl tbody').innerHTML=rows.join('') ||
+    '<tr><td colspan="4">当前没有足够的同期数据。</td></tr>';
   renderUpstreamSpread();
   renderDownstreamOp();
   renderMonthWindow();
 }
-function moverLi(d){
-  const cls = d.chg20>0?'up':'down';
-  const pct = d.show20 ? (' ('+(d.chg20p>0?'+':'')+d.chg20p+'%)') : '（%不适用）';
-  const qTxt = d.chg20_q==null?'—':((d.chg20_q>0?'+':'')+d.chg20_q+' 分位');
-  return '<li>'+d.name+(d.unconfirmed?' <span class="tag warn">待确认</span>':'')+'：历史分位变化 <span class="'+cls+'">'+qTxt+'</span>；原始变化 <span class="'+cls+'">'+(d.chg20==null?'—':((d.chg20>0?'+':'')+d.chg20+' '+d.unit))+'</span>'+pct+'</li>';
-}
-function kpi(cls,lab,val,sub){return '<div class="kpi '+cls+'"><div class="lab">'+lab+'</div><div class="val">'+val+'</div><div class="sub">'+sub+'</div></div>';}
-function qUp(){const d=P.summary.core.find(x=>x.name==='国内胶农收益');return d?d.hist_q:'?';}
-function qDown(){const d=P.summary.core.find(x=>x.name==='全钢轮胎利润');return d?d.hist_q:'?';}
-function fmt(v){return v==null?'—':v;}
 
 /* 上游原料分流与加工选择分析 */
 function renderUpstreamSpread(){
-  const sp=P.summary.upstream_spread||{};
-  const el=document.getElementById('upstream-spread');
-  const keys=Object.keys(sp);
-  if(!keys.length){el.innerHTML='';return;}
-  let h='<h4 style="font-size:13.5px;margin:16px 0 8px;color:#0f4c81;">上游原料分流与加工选择分析 <span class="tag fact">事实</span><span class="tag guess">推测</span></h4>';
-  h+='<div class="note" style="margin-bottom:8px;">逻辑：胶价 → 胶农收益与水杯价差 → 原料分流和加工选择（浓乳/全乳 vs 标胶）。价差走阔（胶水相对杯胶更贵）提示胶农倾向交胶水制浓乳/全乳、杯胶制标胶经济性下降；收窄则相反。<b>注意统一干胶含量与价格口径</b>（浓乳按干胶折算后比较）。</div>';
-  h+='<table class="drivers" style="margin-top:6px;"><thead><tr><th>价差指标</th><th>单位</th><th>最新</th><th>历史分位</th><th>近20日变化</th><th>样本/截至</th><th>解读（推测）</th></tr></thead><tbody>';
-  for(const k of ['泰国水杯价差','国内制浓乳-全乳价差']){
-    const v=sp[k]; if(!v) continue;
-    const chgTxt=(v.chg20==null)?'—':((v.chg20>0?'+':'')+v.chg20+' '+v.unit+(v.show20?(' ('+(v.chg20p>0?'+':'')+v.chg20p+'%)'):'（%不适用）'));
-    let interp='';
-    if(k==='泰国水杯价差'){
-      interp = v.hist_q>=70?'当前处于历史高位（胶水相对杯胶偏贵），原料更倾向流向浓乳/全乳加工，标胶原料杯胶相对收紧。':(v.hist_q<=30?'处于历史低位（胶水相对杯胶便宜），杯胶制标胶经济性相对占优。':'处于历史中位，原料分流信号中性。');
-    } else {
-      interp = v.latest<0?('浓乳相对全乳深度贴水（负值，历史分位'+v.hist_q+'%），浓乳加工经济性占优、全乳承压；需核对口径。'):('浓乳相对全乳升水（历史分位'+v.hist_q+'%）。');
-    }
-    h+='<tr><td>'+k+'</td><td>'+v.unit+'</td><td>'+v.latest+'</td><td>'+v.hist_q+'%</td><td>'+chgTxt+'</td><td>'+v.n+' / '+v.asof+'</td><td>'+interp+'</td></tr>';
-  }
-  h+='</tbody></table>';
-  el.innerHTML=h;
+  const rows=Object.entries(P.summary.upstream_spread||{}).map(([name,v])=>{
+    const change=v.chg20;
+    const direction=change==null ? '样本不足' : change>0 ? '走阔' : change<0 ? '收窄' : '持平';
+    return '<tr><td>'+indicatorLink('上游',name)+'</td><td>'+v.latest+' '+v.unit+'</td><td>'+
+      v.hist_q+'%</td><td>'+direction+(change==null?'':' '+signed(change)+' '+v.unit)+
+      '</td><td>'+v.asof+'</td></tr>';
+  });
+  if(!rows.length) return;
+  document.getElementById('upstream-spread').innerHTML='<h3 class="review-title">上游原料价差</h3>'+
+    '<p class="review-label">比较加工经济性前，需确认价差方向、干胶含量折算、加工成本和实际收胶量。</p>'+
+    '<div class="drivers review-table" tabindex="0" aria-label="上游原料价差"><table><thead><tr><th>价差</th>'+
+    '<th>最新值</th><th>历史分位</th><th>近20日变化</th><th>截至</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div>';
 }
 
-/* 下游轮胎生产传导分析 */
+/* 下游轮胎经营 */
+const TIRE_METRICS=[
+  {key:'profit', label:'理论利润周均', unit:'元/吨', deltaUnit:'元/吨'},
+  {key:'util', label:'开工率（全国）', unit:'%', deltaUnit:'个百分点'},
+  {key:'out', label:'产量（山东）', unit:'万条', deltaUnit:'万条'},
+  {key:'inv', label:'库存天数（山东）', unit:'天', deltaUnit:'天'}
+];
+
+function tireObservation(window){
+  if(!window?.start) return '同口径样本不足，暂无法判断四周变化。';
+  const {profit,util,out,inv}=window.metrics;
+  const production=util.chg>0 && out.chg>0 ? '开工和产量均回升' :
+    util.chg<0 && out.chg<0 ? '开工和产量均下降' :
+    util.chg===0 && out.chg===0 ? '开工和产量均持平' : '开工与产量走势不一致';
+  const profitTrend=profit.chg>0 ? '理论利润回升' : profit.chg<0 ? '理论利润下降' : '理论利润持平';
+  const inventory=inv.chg>0 ? '库存天数增加' : inv.chg<0 ? '库存天数下降' : '库存天数持平';
+  const next=util.chg<0 || out.chg<0 ? '下一期观察开工与产量是否止跌' : '下一期观察开工与产量能否延续';
+  const nextInventory=inv.chg>0 ? '以及库存天数是否继续增加。' : '以及库存天数是否回升。';
+  return profitTrend+'，'+production+'，'+inventory+'。'+next+'，'+nextInventory;
+}
+
 function renderDownstreamOp(){
   const op=P.summary.downstream_op||{};
-  const keys=Object.keys(op);
-  const el=document.getElementById('downstream-op');
-  if(!keys.length){el.innerHTML='';return;}
-  let h='<h4 style="font-size:13.5px;margin:16px 0 8px;color:#0f4c81;">下游轮胎生产传导分析 <span class="tag fact">事实</span><span class="tag guess">推测</span></h4>';
-  h+='<div class="note" style="margin-bottom:8px;">逻辑：原料成本 → 轮胎利润 → 产能利用率与产量 → 库存可用天数。分别看全钢/半钢。判断利润改善是否伴随开工提升、产量增加、库存压力变化。<b>注意全国产能利用率与山东产量/库存的地区口径差异</b>；相关性≠因果。</div>';
-  h+='<div class="mov">';
-  for(const t of ['全钢','半钢']){
-    const d=op[t]; if(!d) continue;
-    const pr=d.profit||{}, ut=d.util||{}, ou=d.out||{}, iv=d.inv||{};
-    const prChg=(pr.chg20==null)?'—':((pr.chg20>0?'+':'')+pr.chg20+' '+pr.unit+(pr.show20?(' ('+(pr.chg20p>0?'+':'')+pr.chg20p+'%)'):'（%不适用）'));
-    const utChg=(ut.chg==null)?'—':((ut.chg>0?'+':'')+ut.chg);
-    const ouChg=(ou.chg==null)?'—':((ou.chg>0?'+':'')+ou.chg);
-    const ivChg=(iv.chg==null)?'—':((iv.chg>0?'+':'')+iv.chg);
-    let trans='';
-    const profitUp = pr.chg20!=null && pr.chg20>0;
-    const utilUp = ut.chg!=null && ut.chg>0;
-    const invUp = iv.chg!=null && iv.chg>0;
-    if(profitUp && utilUp && !invUp) trans='利润改善伴随开工率上升、库存天数未升，传导较顺畅。';
-    else if(profitUp && utilUp && invUp) trans='利润改善且开工/产量回升，但库存天数同步走高，提示产成品有积压风险。';
-    else if(profitUp && !utilUp) trans='利润改善但开工率未同步回升，传导暂未顺畅，或受需求/检修制约。';
-    else if(!profitUp && utilUp) trans='开工率回升但利润未改善，或受成本回落/让利促销驱动。';
-    else trans='利润与开工变化方向需结合近期数据观察。';
-    h+='<div class="movbox"><h4>'+t+'轮胎</h4>'+
-       '<table class="drivers" style="margin-top:4px;"><tbody>'+
-       '<tr><td>轮胎利润</td><td>'+fmt(pr.latest)+' '+pr.unit+'</td><td>历史分位 '+fmt(pr.hist_q)+'%</td><td>近20日 '+prChg+'</td></tr>'+
-       '<tr><td>产能利用率(中国)</td><td>'+fmt(ut.latest)+' '+ut.unit+'</td><td>近4周 '+utChg+'</td><td>截至 '+fmt(ut.asof)+'</td></tr>'+
-       '<tr><td>产量(山东)</td><td>'+fmt(ou.latest)+' '+ou.unit+'</td><td>近4周 '+ouChg+'</td><td>截至 '+fmt(ou.asof)+'</td></tr>'+
-       '<tr><td>库存可用天数(山东)</td><td>'+fmt(iv.latest)+' '+iv.unit+'</td><td>近4周 '+ivChg+'</td><td>截至 '+fmt(iv.asof)+'</td></tr>'+
-       '</tbody></table>'+
-       '<div class="analysis" style="margin-top:4px;">传导观察（推测，非因果）：'+trans+'</div></div>';
-  }
-  h+='</div>';
-  el.innerHTML=h;
+  const cards=Object.entries(op).map(([t,d])=>{
+    const w=d.window;
+    const period=w?.end ? '共同周截至 '+w.end+(w.start?'，对照周截至 '+w.start:'，缺少四周前共同观测') : '暂无共同观测周';
+    const rows=TIRE_METRICS.map(({key,label,unit,deltaUnit})=>{
+      const v=w?.metrics[key];
+      const last=d.latest[key];
+      const latest=last ? last.asof+' · '+last.value+' '+unit : '—';
+      return '<tr><td>'+indicatorLink('下游',d.names[key],label)+'</td><td>'+
+        (v ? v.latest+' '+unit : '—')+'</td><td>'+(v?.chg==null?'—':signed(v.chg)+' '+deltaUnit)+
+        '</td><td>'+latest+'</td></tr>';
+    }).join('');
+    return '<article class="movbox"><h4>'+t+'轮胎</h4><p class="review-label">'+period+'</p>'+
+      '<div class="analysis">'+tireObservation(w)+'</div>'+
+      '<div class="drivers review-table" tabindex="0" aria-label="'+t+'轮胎经营对照"><table><thead><tr>'+
+      '<th>指标</th><th>共同周</th><th>四周变化</th><th>最新单项观测</th></tr></thead><tbody>'+rows+'</tbody></table></div></article>';
+  });
+  if(!cards.length) return;
+  document.getElementById('downstream-op').innerHTML='<h3 class="review-title">轮胎经营对照</h3>'+
+    '<p class="review-label">理论利润按周内有效观测取均值。开工率为全国口径，产量和库存为山东口径。</p>'+
+    '<div class="mov">'+cards.join('')+'</div>';
 }
 
-/* 轮胎指标 · 最新月度窗口与往年同期对比 */
 function renderMonthWindow(){
   const arr=P.summary.month_window||[];
-  const el=document.getElementById('downstream-op');
-  if(!arr.length) return;
-  const note=P.summary.month_note||'';
-  const wm=P.summary.month_window_meta||{};
-  const curYear=wm.year||2026;
-  let h='<h4 style="font-size:13.5px;margin:16px 0 8px;color:#0f4c81;">轮胎指标 · 最新月度窗口与往年同期对比（'+(wm.desc||'')+'）<span class="tag fact">事实对照</span></h4>';
-  h+='<div class="note" style="margin-bottom:8px;">逻辑：窗口随数据更新自动推进（当前 = '+(wm.desc||'')+'；当月观测不足 n&lt;2 时自动回退上一个完整月份）。下表取各年同月同日范围区间均值，与 2023/2024/2025 同窗口均值比较（单元格后括号内为样本数 n）。'+note+'</div>';
-  h+='<table class="drivers" style="margin-top:6px;"><thead><tr><th>指标</th><th>单位</th><th>2023</th><th>2024</th><th>2025</th><th>'+curYear+'（当前窗口）</th><th>往年均值</th><th>差值</th><th>信号</th></tr></thead><tbody>';
-  for(const o of arr){
-    const v=o.values, ns=o.ns||{};
-    const cell=y=> (y in v)? v[y].toFixed(1)+' <span style="font-size:10px;color:#94a3b8;">(n='+ns[y]+')</span>':'—';
-    const dcls = o.delta>0?'up':'down';
-    h+='<tr><td>'+o.name+'</td><td>'+o.unit+'</td>'+
-       '<td>'+cell(2023)+'</td><td>'+cell(2024)+'</td><td>'+cell(2025)+'</td>'+
-       '<td><b>'+v[curYear].toFixed(1)+'</b> <span style="font-size:10px;color:#94a3b8;">(n='+ns[curYear]+')</span></td><td>'+o.prev_avg.toFixed(1)+'</td>'+
-       '<td class="'+dcls+'">'+(o.delta>0?'+':'')+o.delta.toFixed(1)+'</td>'+
-       '<td>'+o.flag+'</td></tr>';
-  }
-  h+='</tbody></table>';
-  el.insertAdjacentHTML('beforeend', h);
+  const wm=P.summary.month_window_meta;
+  if(!arr.length || !wm) return;
+  const years=wm.prior_years || [wm.year-3,wm.year-2,wm.year-1];
+  const rows=arr.map(o=>{
+    const cell=y=>y in o.values ? o.values[y].toFixed(1)+' <span class="review-label">(n='+o.ns[y]+')</span>' : '—';
+    return '<tr><td>'+indicatorLink('下游',o.name)+'</td><td>'+o.unit+'</td><td>'+cell(wm.year)+
+      '</td><td>'+o.prev_avg.toFixed(1)+'</td><td>'+signed(Number(o.delta.toFixed(1)))+'</td>'+
+      years.map(y=>'<td>'+cell(y)+'</td>').join('')+'</tr>';
+  });
+  const h='<details class="review-detail"><summary>轮胎月度同期对照 · '+wm.desc+'</summary>'+
+    '<p class="review-label">按近三年同月同日窗口对照，n 为实际观测数。'+
+    (wm.fallback?'当月样本较少，当前采用上一完整月。':'')+'</p>'+
+    '<div class="drivers review-table" tabindex="0" aria-label="轮胎月度同期对照"><table><thead><tr>'+
+    '<th>指标</th><th>单位</th><th>当前窗口</th><th>往年均值</th><th>差值</th>'+
+    years.map(y=>'<th>'+y+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table></div></details>';
+  document.getElementById('downstream-op').insertAdjacentHTML('beforeend',h);
 }
 
 /* ---------- 指标卡片 + 季节性图 + 历史走势 ---------- */
@@ -312,6 +332,7 @@ function renderIndicators(){
     const grid=document.createElement('div'); grid.className='grid';
     seg.indicators.forEach(ind=>{
       const card=document.createElement('div'); card.className='card';
+      card.id=indicatorId(segk,ind.name);
       const star = ind.is_core?'<span class="core-star">★</span>':'';
       const bd='b-'+ind.cat;
       const st=ind.stats;
@@ -433,33 +454,31 @@ function initPairSel(){
 }
 
 /* 盘面 vs 产业背离扫描 */
+function nrHighlights(rows){
+  return (rows||[]).filter(d=>d.end && (Math.abs(d.gap)>=30 || d.direction==='反向')).slice(0,3);
+}
+
 function renderDivScan(){
-  const s=P.summary;
-  const md=s.market_divergence||[];
-  const focused=md.filter(d=>Math.abs(d.gap)>=30 || d.dir==='背离');
-  const ns=s.nr_scan;
+  const md=P.summary.market_divergence||[];
+  const focused=nrHighlights(md);
   const note=document.getElementById('div-note');
   const el=document.getElementById('div-scan');
-  if(!md.length){ note.innerHTML='当前无足够 NR 盘面与产业指标匹配样本，背离扫描暂不适用。'; el.innerHTML=''; return; }
-  let t='<b>关注项 '+focused.length+' / '+md.length+'：</b>只显示历史分位差绝对值 ≥30，或近20日方向背离的指标；分位差衡量产业指标与 NR 收盘价各自历史分位的差。';
-  if(ns){
-    t+='<br><b>NR 盘面基准：</b>NR收盘价历史分位 <b>'+ns.q+'%</b>，近20日变化 '+(ns.chg20==null?'—':((ns.chg20>0?'+':'')+ns.chg20))+(ns.chg20p!=null?'（'+(ns.chg20p>0?'+':'')+ns.chg20p+'%）':'（%不适用）')+'。';
-  }
-  t+='<br><span class="disclaim">背离仅提示“产业强弱与盘面定价出现分化”，不构成价格预测依据（相关性≠因果；实际验证仍需结合库存、开工、进出口与宏观）。</span>';
-  note.innerHTML=t;
-  if(!focused.length){el.textContent='当前没有达到上述关注条件的指标。';return;}
-  let h='<table><thead><tr><th>产业指标</th><th>单位</th><th>产业历史分位</th><th>NR历史分位</th><th>分位差 gap</th><th>标志</th><th>近20日方向</th><th>自动解读（推测）</th></tr></thead><tbody>';
-  focused.forEach(d=>{
-    const gapCls = Math.abs(d.gap)>=30 ? 'divflag gap' : 'divflag sync';
-    const chg = d.dchg_ind==null?'—':((d.dchg_ind>0?'+':'')+d.dchg_ind+(d.show20 && d.chg20p_ind!=null ? '（'+(d.chg20p_ind>0?'+':'')+d.chg20p_ind+'%）' : '（%不适用）'));
-    const nchg = d.dchg_nr==null?'—':((d.dchg_nr>0?'+':'')+d.dchg_nr);
-    h+='<tr><td>'+d.name+'</td><td>'+d.unit+'</td><td>'+d.q_ind+'%</td><td>'+d.q_nr+'%</td>'+
-       '<td class="'+gapCls+'">'+(d.gap>0?'+':'')+d.gap+'</td><td class="'+gapCls+'">'+d.flag+'</td>'+
-       '<td>'+(d.dir||'—')+'<br><span style="font-size:11px;color:#64748b;">产业 '+(chg)+'<br>NR '+(nchg)+'</span></td>'+
-       '<td style="font-size:12px;line-height:1.55;">'+d.text+'</td></tr>';
-  });
-  h+='</tbody></table>';
-  el.innerHTML=h;
+  if(!md.length){ note.textContent='暂无可比较的 NR 盘面数据。'; return; }
+  note.textContent='分位差＝产业历史分位减去 NR 历史分位。方向用共同日期比较，日度约20天、周度四周。'+
+    '方向判断采用各项阈值，NR 为 50 元/吨。优先列出反向项，再按分位差绝对值排序。';
+  const table=rows=>'<div class="review-table" tabindex="0" aria-label="NR 分位与近期方向对照"><table>'+
+    '<thead><tr><th>产业指标</th><th>共同窗口</th><th>产业 / NR 分位</th><th>分位差</th>'+
+    '<th>同期变化与方向</th></tr></thead><tbody>'+rows.map(d=>{
+      const name=indicatorLink(d.sheet,d.name);
+      if(!d.end) return '<tr><td>'+name+'</td><td colspan="4">暂无足够的共同观测</td></tr>';
+      const unit=d.unit==='%' ? '个百分点' : d.unit;
+      return '<tr><td>'+name+'</td><td>'+(d.start?d.start+' 至 ':'截至 ')+d.end+'</td>'+
+        '<td>'+d.q_ind+'% / '+d.q_nr+'%</td><td class="'+(Math.abs(d.gap)>=30?'divflag gap':'')+'">'+
+        signed(d.gap)+' 个百分点</td><td><strong>'+d.direction+'</strong><br>产业 '+signed(d.dchg_ind)+' '+unit+
+        '（阈值 '+d.threshold+' '+unit+'）<br>NR '+signed(d.dchg_nr)+' 元/吨</td></tr>';
+    }).join('')+'</tbody></table></div>';
+  el.innerHTML=(focused.length?table(focused):'<p class="review-label">当前没有达到关注条件的项目。</p>')+
+    '<details class="review-detail"><summary>查看全部 '+md.length+' 组对照</summary>'+table(md)+'</details>';
 }
 
 /* ---------- 跨指标相关矩阵（核心 10 + NR收盘价，一阶差分相关） ---------- */
