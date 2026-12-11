@@ -72,6 +72,59 @@ def delivery_month(day, months_ahead=0):
     return {'year': year, 'month': month + 1}
 
 
+def whole_rubber_spreads(full, near, far):
+    return {
+        'full': full,
+        'full_ru05': difference(full, far['ru']),
+        'usd_near_full': difference(near['usd_cny_taxed'], full),
+        'cny_near_full': difference(near['cny_mix'], full),
+    }
+
+
+def daily_valuation(day, prices, fx, ru, nr):
+    near_delivery = delivery_month(day)
+    far_delivery = delivery_month(day, 3)
+    near_mix = prices[f"month_{near_delivery['month']:02d}"]
+    far_mix = prices[f"month_{far_delivery['month']:02d}"]
+    near = valuation_leg(prices['usd_near'], near_mix, ru.get('near'), nr.get('near'), fx)
+    far = valuation_leg(prices['usd_far'], far_mix, ru.get('far'), nr.get('far'), fx)
+    calendar = {key: difference(far[key], near[key])
+                for key in ('usd', 'usd_cny', 'usd_cny_taxed', 'cny_mix', 'ru', 'nr', 'ru_nr')}
+    calendar['ru_01_minus_05'] = difference(near['ru'], far['ru'])
+    return near, far, calendar
+
+
+def spot_history(days, spot, fx_by_date, ru_by_date, nr_by_date, whole_by_date):
+    """按报价日重算各组走势。老全乳与江苏市场全乳各自保留独立历史。"""
+    history = {'dates': [], 'near': {}, 'far': {}, 'calendar': {}, 'months': {},
+               'whole_old': {}, 'whole_market': {}, 'grade': {}}
+    empty_spot = dict.fromkeys(SPOT_COLUMNS)
+    for day in days:
+        prices = spot.get(day, empty_spot)
+        near, far, calendar = daily_valuation(day, prices, fx_by_date.get(day, {}).get('fx'),
+                                             ru_by_date.get(day, {}), nr_by_date.get(day, {}))
+        grade = prices['grade_two']
+        whole_market = whole_by_date.get(day, {}).get('full_market')
+        history['dates'].append(day.isoformat())
+        fields = {
+            'near': near, 'far': far, 'calendar': calendar,
+            'months': {key: prices[key] for key in MONTH_COLUMNS},
+            'whole_old': whole_rubber_spreads(prices['full_old'], near, far),
+            'whole_market': whole_rubber_spreads(whole_market, near, far),
+            'grade': {'grade_two': grade, 'grade_two_ru01': difference(grade, near['ru'])},
+        }
+        for group, values in fields.items():
+            for key, value in values.items():
+                history[group].setdefault(key, []).append(round(value, 2) if value is not None else None)
+    for group, fields in history.items():
+        if group == 'dates':
+            continue
+        for key, values in fields.items():
+            start = next((i for i, value in enumerate(values) if value is not None), len(values))
+            fields[key] = {'start': start, 'values': values[start:]}
+    return history
+
+
 def price_structure(prices, ru_curve, nr_curve, near, far, fx):
     """复用 wind调用 图的六条序列与折算口径，按报价日滚动美元点位。"""
     def divided(value, factor):
@@ -147,16 +200,17 @@ def build_spot_valuation(path, *, cutoff=None):
         book.close()
 
     quote_fields = (*MONTH_COLUMNS, 'usd_near', 'usd_far')
-    asof = max((day for day, row in spot.items() if any(row[key] is not None for key in quote_fields)), default=None)
-    if asof is None:
+    quote_days = [day for day, row in spot.items() if any(row[key] is not None for key in quote_fields)]
+    if not quote_days:
         return {'asof': None, 'status': '指定工作表暂无可用泰混报价。'}
+    asof = max(quote_days)
+    history_days = sorted({day for source in (spot, ru_by_date, nr_by_date, whole_by_date)
+                           for day, row in source.items() if day <= asof and any(row.values())})
 
     prices = spot[asof]
     fx = fx_by_date.get(asof, {}).get('fx')
-    ru, nr = ru_by_date.get(asof, {}), nr_by_date.get(asof, {})
+    near, far, calendar = daily_valuation(asof, prices, fx, ru_by_date.get(asof, {}), nr_by_date.get(asof, {}))
     near_delivery, far_delivery = delivery_month(asof), delivery_month(asof, 3)
-    near = valuation_leg(prices['usd_near'], prices[f"month_{near_delivery['month']:02d}"], ru.get('near'), nr.get('near'), fx)
-    far = valuation_leg(prices['usd_far'], prices[f"month_{far_delivery['month']:02d}"], ru.get('far'), nr.get('far'), fx)
     structure = price_structure(prices, wind_ru_by_date.get(asof, {}), wind_nr_by_date.get(asof, {}),
                                 near_delivery, far_delivery, fx)
     structure['contracts'] = contracts
@@ -175,14 +229,13 @@ def build_spot_valuation(path, *, cutoff=None):
         'near_delivery': near_delivery, 'far_delivery': far_delivery, 'structure': structure,
         'months': [{'month': month, 'price': prices[f'month_{month:02d}']} for month in month_order
                    if prices[f'month_{month:02d}'] is not None],
-        'calendar': {key: difference(far[key], near[key])
-                     for key in ('usd', 'usd_cny', 'usd_cny_taxed', 'cny_mix', 'ru', 'nr', 'ru_nr')},
-        'ru_01_minus_05': difference(near['ru'], far['ru']),
+        'calendar': {key: value for key, value in calendar.items() if key != 'ru_01_minus_05'},
+        'ru_01_minus_05': calendar['ru_01_minus_05'],
         'spot': {
-            'full': full, 'full_label': full_label, 'full_old': full_old, 'full_header': full_header,
+            **whole_rubber_spreads(full, near, far),
+            'full_label': full_label, 'full_old': full_old, 'full_header': full_header,
             'grade_two': grade_two,
-            'full_ru05': difference(full, far['ru']), 'grade_two_ru01': difference(grade_two, near['ru']),
-            'usd_near_full': difference(near['usd_cny_taxed'], full),
-            'cny_near_full': difference(near['cny_mix'], full),
+            'grade_two_ru01': difference(grade_two, near['ru']),
         },
+        'history': spot_history(history_days, spot, fx_by_date, ru_by_date, nr_by_date, whole_by_date),
     }

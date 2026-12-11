@@ -55,6 +55,12 @@ HTML = r'''<!DOCTYPE html>
   .spot-months li { background:#f1f5f9; border-radius:6px; padding:5px 9px; font-size:12px; }
   .spot-curve { width:100%; height:410px; min-width:0; }
   @media(max-width:600px){ .spot-curve { height:360px; } }
+  .spot-history { margin:12px 0 18px; padding:10px 12px; border:1px solid #dbe7ef; border-radius:9px; }
+  .spot-history label { display:flex; flex-wrap:wrap; align-items:center; gap:5px 9px; color:#0f4c81; font-size:13px; font-weight:600; }
+  .spot-history select { width:auto; max-width:100%; min-width:0; }
+  .spot-history-canvas { width:100%; height:315px; min-width:0; }
+  .spot-history-readout { display:flex; flex-wrap:wrap; gap:4px 14px; margin:8px 0 0; color:#475569; font-size:12px; line-height:1.6; }
+  .spot-trend-link { padding:0; border:0; background:none; color:#0f4c81; text-align:left; text-decoration:underline; font:inherit; cursor:pointer; }
   .mov { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:8px; }
   .movbox { background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; }
   .movbox h4 { margin:0 0 6px; font-size:13px; }
@@ -268,6 +274,9 @@ function renderSummary(){
   renderMonthWindow();
 }
 
+const spotHistoryGroups=new Map();
+const spotHistoryCharts=new Map();
+
 function renderSpotValuation(){
   const root=document.getElementById('spot-valuation-body');
   const valuation=P.spot_valuation;
@@ -281,13 +290,18 @@ function renderSpotValuation(){
   const farMonth=monthLabel(valuation.far_delivery);
   const format=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
   const number=(value,signedValue=false)=>value==null?'—':(signedValue&&value>0?'+':'')+format.format(value);
-  const table=(label,columns,rows)=>'<div class="drivers review-table" tabindex="0" aria-label="'+label+'">'+
+  const hasHistory=Boolean(valuation.history?.dates.length);
+  const historyLink=(group,name,metric)=>hasHistory
+    ? '<button type="button" class="spot-trend-link" data-spot-group="'+group+'" data-spot-metric="'+metric+'">'+name+'</button>'
+    : name;
+  const table=(group,label,columns,rows)=>'<div class="drivers review-table" tabindex="0" aria-label="'+label+'">'+
     '<table class="spot-table"><thead><tr><th scope="col">项目</th>'+columns.map(c=>'<th scope="col" class="spot-num">'+c+'</th>').join('')+
-    '</tr></thead><tbody>'+rows.map(({name,values,spread})=>'<tr><th scope="row">'+name+'</th>'+
+    '</tr></thead><tbody>'+rows.map(({name,metric,values,spread})=>'<tr><th scope="row">'+historyLink(group,name,metric)+'</th>'+
       values.map(v=>'<td class="spot-num'+(spread&&v>0?' spot-positive':spread&&v<0?' spot-negative':'')+'">'+
         number(v,spread)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
-  const pairRow=(name,key,spread=false)=>({name,values:[near[key],far[key]],spread});
-  const singleRow=(name,value,spread=false)=>({name,values:[value],spread});
+  const pairRow=(name,metric,spread=false)=>({name,metric,values:[near[metric],far[metric]],spread});
+  const singleRow=(name,metric,value,spread=false)=>({name,metric,values:[value],spread});
+  const panel=(group,label,rows,initial)=>hasHistory?spotHistoryPanel(group,label,rows,initial):'';
   const premiumText=(leg,contract)=>{
     const value=leg.nr_premium;
     if(value==null) return contract+' 缺少同日报价，暂无期现比较。';
@@ -298,8 +312,41 @@ function renderSpotValuation(){
     ? ' 期货已更新至 '+valuation.futures_asof+'，估值仍使用现货报价日的收盘。' : '';
   const missingMix=near.cny_mix==null||far.cny_mix==null?' 人民币泰混缺报价的月份，对应差值留空。':'';
   const wholeNote=spot.full_old==null && spot.full!=null
-    ? '<p class="review-label">'+spot.full_header+'暂无同日报价；下表全乳价差采用云南全乳江苏市场价作参考。</p>' : '';
-  const months=valuation.months.map(({month,price})=>'<li>'+month+' 月　<strong>'+number(price)+'</strong></li>').join('');
+    ? '<p class="review-label">'+spot.full_header+'暂无同日报价，表内全乳价差采用云南全乳江苏市场价作参考。</p>' : '';
+  const monthKey=month=>'month_'+String(month).padStart(2,'0');
+  const months=valuation.months.map(({month,price})=>'<li>'+historyLink('months',month+' 月',monthKey(month))+
+    '　<strong>'+number(price)+'</strong></li>').join('');
+  const monthRows=MONTHS.map((name,i)=>({name,metric:monthKey(i+1)}));
+  const pairRows=[
+    pairRow('美混（R 列近港／AA 列远月，美元/吨）','usd'),
+    pairRow('美混未税折算（元/吨）','usd_cny'),
+    pairRow('美混含税折算（元/吨）','usd_cny_taxed'),
+    pairRow('人民币泰混（元/吨）','cny_mix'),
+    pairRow('RU01／RU05 收盘（元/吨）','ru'),pairRow('NR01／NR05 收盘（元/吨）','nr'),
+    pairRow('NR01／NR05 − 美混未税折算（元/吨）','nr_premium',true),
+    pairRow('内外价差：人民币泰混 − 美混含税折算（元/吨）','domestic_premium',true),
+    pairRow('人民币泰混 − RU01／RU05（元/吨）','ru_basis',true),
+    pairRow('RU − NR（元/吨）','ru_nr',true),
+    pairRow('RU − NR×'+valuation.tax_factor+'（元/吨）','ru_nr_taxed',true)
+  ];
+  const calendarRows=[
+    singleRow('美混（美元/吨）','usd',calendar.usd,true),
+    singleRow('美混未税折算（元/吨）','usd_cny',calendar.usd_cny,true),
+    singleRow('美混含税折算（元/吨）','usd_cny_taxed',calendar.usd_cny_taxed,true),
+    singleRow('人民币泰混远月 − 近月（元/吨）','cny_mix',calendar.cny_mix,true),
+    singleRow('RU05 − RU01（元/吨）','ru',calendar.ru,true),
+    singleRow('NR05 − NR01（元/吨）','nr',calendar.nr,true),
+    singleRow('RU–NR 远近差（元/吨）','ru_nr',calendar.ru_nr,true),
+    singleRow('RU01 − RU05（元/吨）','ru_01_minus_05',valuation.ru_01_minus_05,true)
+  ];
+  const spotRows=[
+    {...singleRow(spot.full_label,'full',spot.full),chartName:'全乳价格（按来源）'},
+    singleRow('达标标二','grade_two',spot.grade_two),
+    singleRow('全乳 − RU05','full_ru05',spot.full_ru05,true),
+    singleRow('标二 − RU01','grade_two_ru01',spot.grade_two_ru01,true),
+    singleRow('近港美混含税折算 − 全乳','usd_near_full',spot.usd_near_full,true),
+    singleRow('近月人民币泰混 − 全乳','cny_near_full',spot.cny_near_full,true)
+  ];
   root.innerHTML='<div class="note spot-summary"><strong>估值日期 '+valuation.asof+'</strong>。美元兑人民币中间价 '+
     (valuation.fx==null?'—':valuation.fx.toFixed(4))+'。'+futuresNote+'<br>'+
     '<strong>近月 '+nearMonth+'</strong>取报价日所在月的「泰混'+valuation.near_delivery.month+'月」。'+
@@ -312,42 +359,111 @@ function renderSpotValuation(){
     '<h3 class="review-title">近远月报价与 01／05 合约对照</h3>'+
     '<p class="review-label">'+premiumText(near,'NR01')+premiumText(far,'NR05')+
     ' RU／NR 以 01、05 合约作固定参照，现货交付月份见表头。</p>'+
-    table('近远月报价与固定合约对照',['近月 '+nearMonth,'远月 '+farMonth],[
-      pairRow('美混（R 列近港／AA 列远月，美元/吨）','usd'),
-      pairRow('美混未税折算（元/吨）','usd_cny'),
-      pairRow('美混含税折算（元/吨）','usd_cny_taxed'),
-      pairRow('人民币泰混（元/吨）','cny_mix'),
-      pairRow('RU01／RU05 收盘（元/吨）','ru'),pairRow('NR01／NR05 收盘（元/吨）','nr'),
-      pairRow('NR01／NR05 − 美混未税折算（元/吨）','nr_premium',true),
-      pairRow('内外价差：人民币泰混 − 美混含税折算（元/吨）','domestic_premium',true),
-      pairRow('人民币泰混 − RU01／RU05（元/吨）','ru_basis',true),
-      pairRow('RU − NR（元/吨）','ru_nr',true),
-      pairRow('RU − NR×'+valuation.tax_factor+'（元/吨）','ru_nr_taxed',true)
-    ])+
+    (hasHistory?'<p class="review-label">点击项目名或用下拉菜单查看历史走势。近远月随报价日换月，月报价图可按交付月份单独查看。拖动图下滑块可查看更早的记录。</p>':'')+
+    table('pairs','近远月报价与固定合约对照',['近月 '+nearMonth,'远月 '+farMonth],pairRows)+
+    panel('pairs','近远月报价与基差走势',pairRows,'ru_basis')+
     (months?'<h3 class="review-title">人民币泰混可用月报价（元/吨）</h3><ul class="spot-months">'+months+'</ul>':'')+
+    panel('months','人民币泰混月报价走势',monthRows,monthKey(valuation.near_delivery.month))+
     '<div class="spot-tables"><div><h3 class="review-title">远月 − 近月</h3>'+
-    table('远月减近月',['价差'],[
-      singleRow('美混（美元/吨）',calendar.usd,true),
-      singleRow('美混未税折算（元/吨）',calendar.usd_cny,true),
-      singleRow('美混含税折算（元/吨）',calendar.usd_cny_taxed,true),
-      singleRow('人民币泰混远月 − 近月（元/吨）',calendar.cny_mix,true),
-      singleRow('RU05 − RU01（元/吨）',calendar.ru,true),
-      singleRow('NR05 − NR01（元/吨）',calendar.nr,true),
-      singleRow('RU–NR 远近差（元/吨）',calendar.ru_nr,true),
-      singleRow('RU01 − RU05（元/吨）',valuation.ru_01_minus_05,true)
-    ])+'</div><div><h3 class="review-title">全乳与标二对照</h3>'+
-    table('全乳与标二对照',['元/吨'],[
-      singleRow(spot.full_label,spot.full),
-      singleRow('达标标二',spot.grade_two),
-      singleRow('全乳 − RU05',spot.full_ru05,true),
-      singleRow('标二 − RU01',spot.grade_two_ru01,true),
-      singleRow('近港美混含税折算 − 全乳',spot.usd_near_full,true),
-      singleRow('近月人民币泰混 − 全乳',spot.cny_near_full,true)
-    ])+wholeNote+'</div></div>'+
+    table('calendar','远月减近月',['价差'],calendarRows)+
+    panel('calendar','远近月差走势',calendarRows,'cny_mix')+
+    '</div><div><h3 class="review-title">全乳与标二对照</h3>'+
+    table('grades','全乳与标二对照',['元/吨'],spotRows)+wholeNote+
+    panel('grades','全乳与标二走势',spotRows,'full_ru05')+'</div></div>'+
     '<p class="review-label">未税折算 = 美元报价 × 当日中间价。含税折算按工作簿口径 × '+valuation.tax_factor+
     '，未计其他到岸或交割费用。「—」表示当日缺少所需报价。</p>'+
     '<p class="review-label">来源：《橡胶基差和价差.xlsx》。泰混报价取「钢炼调用-泰混现货」AC 列前的现货数据，'+
     '汇率和市场全乳取「钢联-现货 现现价差」，固定合约收盘取「NR RU」，结构图的期货曲线取「wind调用」。</p>';
+  if(!hasHistory) return;
+  for(const select of root.querySelectorAll('[data-spot-select]')){
+    select.addEventListener('change',()=>drawSpotHistory(select.dataset.spotSelect));
+  }
+  for(const link of root.querySelectorAll('[data-spot-metric]')){
+    link.addEventListener('click',()=>{
+      const group=link.dataset.spotGroup;
+      const select=document.getElementById('history-select-'+group);
+      select.value=link.dataset.spotMetric;
+      drawSpotHistory(group);
+      select.focus({preventScroll:true});
+      document.getElementById('spot-history-'+group).scrollIntoView({block:'start'});
+    });
+  }
+}
+
+function spotHistoryPanel(group,label,rows,initial){
+  spotHistoryGroups.set(group,rows);
+  const selectId='history-select-'+group;
+  return '<section class="spot-history" id="spot-history-'+group+'">'+
+    '<label for="'+selectId+'">'+label+'<select id="'+selectId+'" data-spot-select="'+group+'">'+
+    rows.map(row=>'<option value="'+row.metric+'"'+(row.metric===initial?' selected':'')+'>'+
+      (row.chartName||row.name)+'</option>').join('')+'</select></label>'+
+    '<div id="history-canvas-'+group+'" class="spot-history-canvas" role="img" aria-label="'+label+'"></div>'+
+    '<div id="history-readout-'+group+'" class="spot-history-readout" aria-live="polite"></div></section>';
+}
+
+function drawSpotHistory(group){
+  const rows=spotHistoryGroups.get(group);
+  const {history,spot}=P.spot_valuation;
+  const select=document.getElementById('history-select-'+group);
+  const canvas=document.getElementById('history-canvas-'+group);
+  const row=rows.find(r=>r.metric===select.value);
+  if(!row) return;
+  let chart=spotHistoryCharts.get(group);
+  if(chart && canvas.dataset.metric===row.metric){ chart.resize(); return; }
+  const {metric,spread}=row;
+  const unit=metric==='usd'?'美元/吨':'元/吨';
+  const format=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
+  const twoWhole=group==='grades' && !metric.startsWith('grade_two');
+  const lines=group==='pairs' ? [
+    ['近月',history.near[metric]], ['远月',history.far[metric]]
+  ] : twoWhole ? [
+    ['云南全乳（江苏市场）',history.whole_market[metric]],
+    [spot.full_header,history.whole_old[metric]]
+  ] : [[row.chartName||row.name,history[group==='grades'?'grade':group][metric]]];
+  const available=lines.filter(([,series])=>series.values.length);
+  const readout=document.getElementById('history-readout-'+group);
+  readout.innerHTML=lines.map(([name,{start,values}])=>{
+    const points=values.flatMap((value,index)=>Number.isFinite(value)?[{value,date:history.dates[start+index]}]:[]);
+    if(!points.length) return '<span><strong>'+name+'</strong> 暂无有效报价</span>';
+    const last=points.at(-1);
+    const previous=points.at(-2);
+    const delta=previous ? Math.round((last.value-previous.value)*100)/100 : null;
+    const change=delta==null?'': '，较 '+previous.date+' '+(delta===0?'持平':
+      '<span class="'+(delta>0?'spot-positive':'spot-negative')+'">'+(delta>0?'+':'')+format.format(delta)+' '+unit+'</span>');
+    const valid=points.map(point=>point.value);
+    return '<span><strong>'+name+'</strong> '+last.date+' · '+format.format(last.value)+' '+unit+change+
+      '。全样本 '+points.length+' 点，范围 '+format.format(Math.min(...valid))+' 至 '+format.format(Math.max(...valid))+'</span>';
+  }).join('');
+  if(!chart){
+    chart=echarts.init(canvas);
+    spotHistoryCharts.set(group,chart);
+  }
+  canvas.dataset.metric=metric;
+  canvas.setAttribute('aria-label',(row.chartName||row.name)+'历史走势（'+unit+'）');
+  const first=available.length?Math.min(...available.map(([,series])=>series.start)):0;
+  const dateLabels=available.length?history.dates.slice(first):[];
+  const zoomStart=dateLabels[Math.max(0,dateLabels.length-120)];
+  chart.setOption({
+    animation:false,
+    color:['#2475bd','#d4681d'],
+    legend:{top:3,type:'scroll',show:available.length>1},
+    grid:{top:38,bottom:41,left:10,right:14,containLabel:true},
+    tooltip:{trigger:'axis',confine:true,formatter:points=>{
+      if(!points.length) return '';
+      return dateLabels[points[0].dataIndex]+'<br>'+points.filter(p=>Number.isFinite(p.value))
+        .map(p=>p.marker+p.seriesName+' '+format.format(p.value)+' '+unit).join('<br>');
+    }},
+    xAxis:{type:'category',data:dateLabels,boundaryGap:false,axisLabel:{hideOverlap:true}},
+    yAxis:{type:'value',name:unit,scale:true,axisLabel:{formatter:value=>format.format(value)}},
+    dataZoom:available.length?[{type:'inside',startValue:zoomStart},{type:'slider',startValue:zoomStart,height:17,bottom:5}]:[],
+    graphic:available.length?[]:[{type:'text',left:'center',top:'middle',style:{text:'暂无有效报价',fill:'#64748b'}}],
+    series:available.map(([name,{start,values}],index)=>({
+      name,type:'line',data:Array(start-first).fill(null).concat(values),
+      connectNulls:false,showSymbol:true,symbol:'circle',symbolSize:3,
+      lineStyle:{width:2},emphasis:{focus:'series'},
+      markLine:spread && index===0?{silent:true,symbol:'none',label:{show:false},lineStyle:{color:'#94a3b8'},data:[{yAxis:0}]}:undefined,
+    })),
+  },true);
 }
 
 let spotCurve;
@@ -386,7 +502,11 @@ function drawSpotCurve(){
       lineStyle:{width:2},itemStyle:{color},
     })),
   });
-  window.addEventListener('resize',()=>{if(!document.getElementById('spot-valuation').hidden) spotCurve.resize();});
+  window.addEventListener('resize',()=>{
+    if(document.getElementById('spot-valuation').hidden) return;
+    spotCurve.resize();
+    for(const chart of spotHistoryCharts.values()) chart.resize();
+  });
 }
 
 /* 上游原料分流与加工选择分析 */
@@ -757,6 +877,7 @@ function switchDashboardView(){
   spotButton.setAttribute('aria-pressed',String(showSpot));
   if(showSpot){
     drawSpotCurve();
+    for(const group of spotHistoryGroups.keys()) drawSpotHistory(group);
   } else if(!profitReady){
     renderSummary();
     renderIndicators();
