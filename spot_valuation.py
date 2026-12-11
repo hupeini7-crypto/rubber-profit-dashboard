@@ -13,9 +13,16 @@ from openpyxl.utils import column_index_from_string
 SPOT_SHEET = '钢炼调用-泰混现货'
 MARKET_SHEET = '钢联-现货 现现价差'
 FUTURES_SHEET = 'NR RU'
+WIND_SHEET = 'wind调用'
 TAX_FACTOR = 1.13  # 与工作簿 NR RU 表的含税比较口径一致
+RU_CHART_TAX_FACTOR = 1.09
+USD_CHART_RATE = 6.66
+USD_CHART_ADJUSTMENT = 88.5
 MONTH_COLUMNS = dict(zip((f'month_{m:02d}' for m in range(1, 13)), 'FGHIJKLMNOPQ', strict=True))
-SPOT_COLUMNS = {**MONTH_COLUMNS, 'usd_near': 'R', 'usd_far': 'AA', 'full_old': 'Y', 'grade_two': 'Z'}
+SPOT_COLUMNS = {**MONTH_COLUMNS, 'usd_near': 'R', 'thai_standard': 'S',
+                'usd_far': 'AA', 'full_old': 'Y', 'grade_two': 'Z'}
+WIND_RU_COLUMNS = dict(zip(MONTH_COLUMNS, ['AI','AJ','AK','AL','AM','AN','AO','AP','AQ','AR','AS','AT'], strict=True))
+WIND_NR_COLUMNS = dict(zip(MONTH_COLUMNS, ['BA','BB','BC','BD','BE','BF','BG','BH','BI','BJ','BK','BL'], strict=True))
 
 
 def daily_prices(sheet, date_column, columns, *, start_row, cutoff):
@@ -60,6 +67,35 @@ def valuation_leg(usd, cny, ru, nr, fx):
     }
 
 
+def delivery_month(day, months_ahead=0):
+    year, month = divmod(day.year * 12 + day.month - 1 + months_ahead, 12)
+    return {'year': year, 'month': month + 1}
+
+
+def price_structure(prices, ru_curve, nr_curve, near, far, fx):
+    """复用 wind调用 图的六条序列与折算口径，按报价日滚动美元点位。"""
+    def divided(value, factor):
+        return value / factor if value is not None else None
+
+    def point(month, value):
+        return [value if index == month else None for index in range(1, 13)]
+
+    return {
+        'ru': [divided(ru_curve.get(key), RU_CHART_TAX_FACTOR) for key in MONTH_COLUMNS],
+        'nr': [nr_curve.get(key) for key in MONTH_COLUMNS],
+        'thai_mix': [divided(prices[key], TAX_FACTOR) for key in MONTH_COLUMNS],
+        'usd_mix': point(far['month'], prices['usd_far'] * USD_CHART_RATE + USD_CHART_ADJUSTMENT
+                         if prices['usd_far'] is not None else None),
+        'thai_standard': point(near['month'], prices['thai_standard'] * fx
+                               if prices['thai_standard'] is not None and fx is not None else None),
+        'near_mix': point(near['month'], prices['usd_near'] * fx
+                          if prices['usd_near'] is not None and fx is not None else None),
+        'ru_tax_factor': RU_CHART_TAX_FACTOR,
+        'usd_rate': USD_CHART_RATE,
+        'usd_adjustment': USD_CHART_ADJUSTMENT,
+    }
+
+
 def build_spot_valuation(path, *, cutoff=None):
     path = Path(path)
     if not path.is_file():
@@ -72,9 +108,10 @@ def build_spot_valuation(path, *, cutoff=None):
         spot_tab = book[SPOT_SHEET]
         market_tab = book[MARKET_SHEET]
         futures_tab = book[FUTURES_SHEET]
+        wind_tab = book[WIND_SHEET]
         check_headers(spot_tab, 2, {
             **{col: f'泰混{month}月' for month, col in enumerate(MONTH_COLUMNS.values(), 1)},
-            'R': '泰混近港', 'AA': '远月美金', 'Z': '达标标二',
+            'R': '泰混近港', 'S': '泰标近港', 'AA': '远月美金', 'Z': '达标标二',
         })
         full_header = spot_tab['Y2'].value
         if not isinstance(full_header, str) or not re.fullmatch(r'云象\d{0,4}老全乳', full_header):
@@ -89,12 +126,23 @@ def build_spot_valuation(path, *, cutoff=None):
             'BO': 'SHFE：天然橡胶：01合约：收盘价（日）',
             'BP': 'SHFE：天然橡胶：05合约：收盘价（日）',
         })
+        check_headers(wind_tab, 1, {'AH': '实际日期输出', 'AZ': '实际日期输出'})
+        contracts = {}
+        for columns, product, exchange in [(WIND_RU_COLUMNS, 'RU', 'SHF'), (WIND_NR_COLUMNS, 'NR', 'INE')]:
+            contracts[product.lower()] = []
+            for month, col in enumerate(columns.values(), 1):
+                header = wind_tab[f'{col}1'].value
+                if not isinstance(header, str) or not re.fullmatch(rf'{product}\d{{2}}{month:02d}\.{exchange}', header):
+                    raise ValueError(f'{WIND_SHEET}!{col}1 应为 {product}{month:02d} 对应合约，请核对列口径。')
+                contracts[product.lower()].append(header.split('.')[0])
         spot = daily_prices(spot_tab, 'E', SPOT_COLUMNS, start_row=3, cutoff=cutoff)
         # 期货、汇率和市场全乳的日期各走各的日期列，禁止按物理行号拼接。
         fx_by_date = daily_prices(market_tab, 'J', {'fx': 'M'}, start_row=4, cutoff=cutoff)
         whole_by_date = daily_prices(market_tab, 'A', {'full_market': 'F'}, start_row=4, cutoff=cutoff)
         ru_by_date = daily_prices(futures_tab, 'BN', {'near': 'BO', 'far': 'BP'}, start_row=5, cutoff=cutoff)
         nr_by_date = daily_prices(futures_tab, 'BA', {'near': 'BB', 'far': 'BF'}, start_row=5, cutoff=cutoff)
+        wind_ru_by_date = daily_prices(wind_tab, 'AH', WIND_RU_COLUMNS, start_row=2, cutoff=cutoff)
+        wind_nr_by_date = daily_prices(wind_tab, 'AZ', WIND_NR_COLUMNS, start_row=2, cutoff=cutoff)
     finally:
         book.close()
 
@@ -106,8 +154,12 @@ def build_spot_valuation(path, *, cutoff=None):
     prices = spot[asof]
     fx = fx_by_date.get(asof, {}).get('fx')
     ru, nr = ru_by_date.get(asof, {}), nr_by_date.get(asof, {})
-    near = valuation_leg(prices['usd_near'], prices['month_01'], ru.get('near'), nr.get('near'), fx)
-    far = valuation_leg(prices['usd_far'], prices['month_05'], ru.get('far'), nr.get('far'), fx)
+    near_delivery, far_delivery = delivery_month(asof), delivery_month(asof, 3)
+    near = valuation_leg(prices['usd_near'], prices[f"month_{near_delivery['month']:02d}"], ru.get('near'), nr.get('near'), fx)
+    far = valuation_leg(prices['usd_far'], prices[f"month_{far_delivery['month']:02d}"], ru.get('far'), nr.get('far'), fx)
+    structure = price_structure(prices, wind_ru_by_date.get(asof, {}), wind_nr_by_date.get(asof, {}),
+                                near_delivery, far_delivery, fx)
+    structure['contracts'] = contracts
     futures_asof = max((day for day in ru_by_date.keys() & nr_by_date.keys()
                         if all(ru_by_date[day].values()) and all(nr_by_date[day].values())), default=None)
 
@@ -120,6 +172,7 @@ def build_spot_valuation(path, *, cutoff=None):
     return {
         'asof': asof.isoformat(), 'futures_asof': futures_asof.isoformat() if futures_asof else None,
         'fx': fx, 'tax_factor': TAX_FACTOR, 'near': near, 'far': far,
+        'near_delivery': near_delivery, 'far_delivery': far_delivery, 'structure': structure,
         'months': [{'month': month, 'price': prices[f'month_{month:02d}']} for month in month_order
                    if prices[f'month_{month:02d}'] is not None],
         'calendar': {key: difference(far[key], near[key])

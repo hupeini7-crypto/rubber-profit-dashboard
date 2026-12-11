@@ -21,6 +21,9 @@ HTML = r'''<!DOCTYPE html>
   header { background:linear-gradient(135deg,#0f4c81,#1f7a8c); color:#fff; padding:22px 30px; }
   header h1 { margin:0; font-size:23px; font-weight:700; }
   header p { margin:6px 0 0; opacity:.88; font-size:12.5px; }
+  .view-switch { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+  .view-switch button { padding:6px 14px; border:1px solid #c7e2ef; border-radius:7px; color:#fff; background:transparent; cursor:pointer; font:inherit; font-size:13px; }
+  .view-switch button[aria-pressed="true"] { color:#0f4c81; background:#fff; font-weight:700; }
   .wrap { margin:20px 28px; }
   .sec { background:#fff; border-radius:12px; box-shadow:0 2px 10px rgba(0,0,0,.05); padding:18px 20px; margin-bottom:22px; }
   .sec h2 { font-size:18px; border-left:5px solid #1f7a8c; padding-left:11px; margin:0 0 14px; color:#0f4c81; }
@@ -50,6 +53,8 @@ HTML = r'''<!DOCTYPE html>
   .spot-negative { color:#166534; font-weight:600; }
   .spot-months { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px; padding:0; list-style:none; }
   .spot-months li { background:#f1f5f9; border-radius:6px; padding:5px 9px; font-size:12px; }
+  .spot-curve { width:100%; height:410px; min-width:0; }
+  @media(max-width:600px){ .spot-curve { height:360px; } }
   .mov { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:8px; }
   .movbox { background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; }
   .movbox h4 { margin:0 0 6px; font-size:13px; }
@@ -103,15 +108,18 @@ HTML = r'''<!DOCTYPE html>
 <header>
   <h1>天然橡胶产业链利润分析</h1>
   <p id="hd-sub"></p>
+  <nav class="view-switch" aria-label="查看版面">
+    <button id="profit-view-button" type="button" aria-controls="profit-dashboard" aria-pressed="true">利润分析</button>
+    <button id="spot-view-button" type="button" aria-controls="spot-valuation" aria-pressed="false">现货估值</button>
+  </nav>
 </header>
 <div class="wrap">
-
+  <main id="profit-dashboard">
   <!-- 一、产业链利润观察 -->
   <div class="sec">
     <h2>本期利润追踪</h2>
     <nav class="review-nav" aria-label="分析导航">
       <a href="#driver-review">利润变化对照</a><a href="#upstream-spread">上游价差</a>
-      <a href="#spot-valuation">现货估值</a>
       <a href="#downstream-op">轮胎经营</a><a href="#nr-divergence">NR 背离</a><a href="#ind-sec">全部指标</a>
     </nav>
     <div class="cards" id="watch-cards"></div>
@@ -126,11 +134,6 @@ HTML = r'''<!DOCTYPE html>
     <div id="upstream-spread"></div>
     <div id="downstream-op"></div>
   </div>
-
-  <section class="sec" id="spot-valuation" aria-labelledby="spot-valuation-title">
-    <h2 id="spot-valuation-title">泰混现货估值</h2>
-    <div id="spot-valuation-body"></div>
-  </section>
 
   <!-- 二、指标分析 + 季节性图 -->
   <div class="sec" id="ind-sec">
@@ -186,6 +189,11 @@ HTML = r'''<!DOCTYPE html>
     <div class="note" id="foot-note"></div>
   </div>
 
+  </main>
+  <section class="sec" id="spot-valuation" aria-labelledby="spot-valuation-title" hidden>
+    <h2 id="spot-valuation-title">泰混现货估值</h2>
+    <div id="spot-valuation-body"></div>
+  </section>
 </div>
 <script src="echarts.min.js"></script>
 <script>
@@ -263,11 +271,14 @@ function renderSummary(){
 function renderSpotValuation(){
   const root=document.getElementById('spot-valuation-body');
   const valuation=P.spot_valuation;
-  if(!valuation?.asof){
+  if(!valuation?.asof || !valuation.structure){
     root.textContent=valuation?.status || '暂无泰混估值数据。';
     return;
   }
   const {near,far,calendar,spot}=valuation;
+  const monthLabel=({year,month})=>year+' 年 '+month+' 月';
+  const nearMonth=monthLabel(valuation.near_delivery);
+  const farMonth=monthLabel(valuation.far_delivery);
   const format=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
   const number=(value,signedValue=false)=>value==null?'—':(signedValue&&value>0?'+':'')+format.format(value);
   const table=(label,columns,rows)=>'<div class="drivers review-table" tabindex="0" aria-label="'+label+'">'+
@@ -284,24 +295,32 @@ function renderSpotValuation(){
     return contract+' 较'+benchmark+'未税折算'+(value===0?'持平。':(value<0?'贴水 ':'升水 ')+number(Math.abs(value))+' 元/吨。');
   };
   const futuresNote=valuation.futures_asof>valuation.asof
-    ? ' 期货已更新至 '+valuation.futures_asof+'，下表使用现货报价日的收盘。' : '';
-  const missing05=far.cny_mix==null?' 05 月人民币泰混暂无同日报价，对应基差和内外价差留空。':'';
+    ? ' 期货已更新至 '+valuation.futures_asof+'，估值仍使用现货报价日的收盘。' : '';
+  const missingMix=near.cny_mix==null||far.cny_mix==null?' 人民币泰混缺报价的月份，对应差值留空。':'';
   const wholeNote=spot.full_old==null && spot.full!=null
     ? '<p class="review-label">'+spot.full_header+'暂无同日报价；下表全乳价差采用云南全乳江苏市场价作参考。</p>' : '';
   const months=valuation.months.map(({month,price})=>'<li>'+month+' 月　<strong>'+number(price)+'</strong></li>').join('');
   root.innerHTML='<div class="note spot-summary"><strong>估值日期 '+valuation.asof+'</strong>。美元兑人民币中间价 '+
     (valuation.fx==null?'—':valuation.fx.toFixed(4))+'。'+futuresNote+'<br>'+
-    premiumText(near,'NR01')+premiumText(far,'NR05')+missing05+'</div>'+
-    '<h3 class="review-title">近远月报价与期现对照</h3>'+
-    table('近远月报价与期现对照',['近月／01 合约','远月／05 合约'],[
-      pairRow('美混（近港／远月，美元/吨）','usd'),
+    '<strong>近月 '+nearMonth+'</strong>取报价日所在月的「泰混'+valuation.near_delivery.month+'月」。'+
+    '<strong>远月 '+farMonth+'</strong>对应报价月加三，美元报价取 AA 列。'+missingMix+'</div>'+
+    '<h3 class="review-title">天胶各合约价格结构（不含税）</h3>'+
+    '<div class="spot-curve" id="spot-price-curve" role="img" aria-label="一至十二月 RU、NR 与四条泰混和泰标现货价格序列"></div>'+
+    '<p class="review-label">按「wind调用」口径绘图。RU 收盘 ÷ '+valuation.structure.ru_tax_factor+
+    '，NR 取收盘，人民币泰混 ÷ '+valuation.tax_factor+'。远月美元点用 AA × '+valuation.structure.usd_rate+
+    ' + '+valuation.structure.usd_adjustment+'，近港泰标和泰混用当日中间价。横轴按交割月排列，悬停可查看合约代码和日期。</p>'+
+    '<h3 class="review-title">近远月报价与 01／05 合约对照</h3>'+
+    '<p class="review-label">'+premiumText(near,'NR01')+premiumText(far,'NR05')+
+    ' RU／NR 以 01、05 合约作固定参照，现货交付月份见表头。</p>'+
+    table('近远月报价与固定合约对照',['近月 '+nearMonth,'远月 '+farMonth],[
+      pairRow('美混（R 列近港／AA 列远月，美元/吨）','usd'),
       pairRow('美混未税折算（元/吨）','usd_cny'),
       pairRow('美混含税折算（元/吨）','usd_cny_taxed'),
-      pairRow('人民币泰混（01／05 月，元/吨）','cny_mix'),
-      pairRow('RU 收盘（元/吨）','ru'),pairRow('NR 收盘（元/吨）','nr'),
-      pairRow('NR − 美混未税折算（元/吨）','nr_premium',true),
+      pairRow('人民币泰混（元/吨）','cny_mix'),
+      pairRow('RU01／RU05 收盘（元/吨）','ru'),pairRow('NR01／NR05 收盘（元/吨）','nr'),
+      pairRow('NR01／NR05 − 美混未税折算（元/吨）','nr_premium',true),
       pairRow('内外价差：人民币泰混 − 美混含税折算（元/吨）','domestic_premium',true),
-      pairRow('人民币泰混 − RU（元/吨）','ru_basis',true),
+      pairRow('人民币泰混 − RU01／RU05（元/吨）','ru_basis',true),
       pairRow('RU − NR（元/吨）','ru_nr',true),
       pairRow('RU − NR×'+valuation.tax_factor+'（元/吨）','ru_nr_taxed',true)
     ])+
@@ -311,7 +330,7 @@ function renderSpotValuation(){
       singleRow('美混（美元/吨）',calendar.usd,true),
       singleRow('美混未税折算（元/吨）',calendar.usd_cny,true),
       singleRow('美混含税折算（元/吨）',calendar.usd_cny_taxed,true),
-      singleRow('人民币泰混 05 − 01（元/吨）',calendar.cny_mix,true),
+      singleRow('人民币泰混远月 − 近月（元/吨）',calendar.cny_mix,true),
       singleRow('RU05 − RU01（元/吨）',calendar.ru,true),
       singleRow('NR05 − NR01（元/吨）',calendar.nr,true),
       singleRow('RU–NR 远近差（元/吨）',calendar.ru_nr,true),
@@ -323,12 +342,51 @@ function renderSpotValuation(){
       singleRow('全乳 − RU05',spot.full_ru05,true),
       singleRow('标二 − RU01',spot.grade_two_ru01,true),
       singleRow('近港美混含税折算 − 全乳',spot.usd_near_full,true),
-      singleRow('人民币泰混01月 − 全乳',spot.cny_near_full,true)
+      singleRow('近月人民币泰混 − 全乳',spot.cny_near_full,true)
     ])+wholeNote+'</div></div>'+
     '<p class="review-label">未税折算 = 美元报价 × 当日中间价。含税折算按工作簿口径 × '+valuation.tax_factor+
-    '，未计其他到岸或交割费用。远月美混为表内远月报价，与 NR05 是参考对照，报价列未标明固定交付月。' +
-    ' — 表示当日缺少所需报价。</p>'+
-    '<p class="review-label">来源：《橡胶基差和价差.xlsx》的「钢炼调用-泰混现货」。汇率和市场全乳取同册「钢联-现货 现现价差」，分月收盘取「NR RU」。</p>';
+    '，未计其他到岸或交割费用。「—」表示当日缺少所需报价。</p>'+
+    '<p class="review-label">来源：《橡胶基差和价差.xlsx》。泰混报价取「钢炼调用-泰混现货」AC 列前的现货数据，'+
+    '汇率和市场全乳取「钢联-现货 现现价差」，固定合约收盘取「NR RU」，结构图的期货曲线取「wind调用」。</p>';
+}
+
+let spotCurve;
+function drawSpotCurve(){
+  const canvas=document.getElementById('spot-price-curve');
+  if(!canvas) return;
+  if(spotCurve){ spotCurve.resize(); return; }
+  const {structure,near_delivery,far_delivery,asof}=P.spot_valuation;
+  const lines=[
+    ['RU','ru','#706b6a'],['NR','nr','#2475bd'],['泰混远月折NR','thai_mix','#d4681d'],
+    ['混合美金折RMB','usd_mix','#4a8737'],['近港泰标','thai_standard','#344fa5'],['近港泰混','near_mix','#c52222']
+  ];
+  const fmt=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
+  spotCurve=echarts.init(canvas);
+  spotCurve.setOption({
+    animation:false,
+    legend:{top:5,type:'scroll'},
+    grid:{top:55,bottom:14,left:15,right:18,containLabel:true},
+    tooltip:{trigger:'axis',confine:true,formatter:points=>{
+      if(!points.length) return '';
+      const index=points[0].dataIndex;
+      const month=index+1;
+      const rows=points.filter(p=>p.data!=null).map(p=>{
+        const key=lines[p.seriesIndex][1];
+        const delivery=key==='usd_mix'?far_delivery:near_delivery;
+        const year=key==='thai_mix'?near_delivery.year+(month<near_delivery.month?1:0):delivery.year;
+        const contract=structure.contracts[key]?.[index] || year+' 年 '+month+' 月';
+        return p.marker+p.seriesName+'（'+contract+'） '+fmt.format(p.data)+' 元/吨';
+      });
+      return month+' 月 · 报价日 '+asof+'<br>'+rows.join('<br>');
+    }},
+    xAxis:{type:'category',data:MONTHS,axisLabel:{interval:0,hideOverlap:true},splitLine:{show:true,lineStyle:{color:'#eef2f6'}}},
+    yAxis:{type:'value',name:'元/吨',scale:true,axisLabel:{formatter:value=>fmt.format(value)}},
+    series:lines.map(([name,key,color])=>({
+      name,type:'line',data:structure[key],connectNulls:false,symbol:'circle',symbolSize:7,
+      lineStyle:{width:2},itemStyle:{color},
+    })),
+  });
+  window.addEventListener('resize',()=>{if(!document.getElementById('spot-valuation').hidden) spotCurve.resize();});
 }
 
 /* 上游原料分流与加工选择分析 */
@@ -683,14 +741,42 @@ document.getElementById('foot-note').innerHTML =
   '<br><b>数据质量：</b>产能利用率超出 0–100% 的异常观测已排除，具体数量见对应指标卡片；缺失值未填 0、未插值。'+
   '<br><b>使用边界：</b>相关性、领先滞后及背离扫描只描述历史样本，不代表因果，也不构成 RU/NR 价格预测。';
 
-/* init */
-renderSummary();
+/* A chart is first drawn only after its own view is visible. */
+const profitView=document.getElementById('profit-dashboard');
+const spotView=document.getElementById('spot-valuation');
+const profitButton=document.getElementById('profit-view-button');
+const spotButton=document.getElementById('spot-view-button');
+let profitReady=false;
+
+function switchDashboardView(){
+  const showSpot=location.hash==='#spot-valuation';
+  const profitWasHidden=profitView.hidden;
+  profitView.hidden=showSpot;
+  spotView.hidden=!showSpot;
+  profitButton.setAttribute('aria-pressed',String(!showSpot));
+  spotButton.setAttribute('aria-pressed',String(showSpot));
+  if(showSpot){
+    drawSpotCurve();
+  } else if(!profitReady){
+    renderSummary();
+    renderIndicators();
+    renderDivScan();
+    renderCorrMatrix();
+    initPairSel();
+    onPairChange();
+    profitReady=true;
+  } else if(profitWasHidden){
+    for(const node of profitView.querySelectorAll('[_echarts_instance_]')){
+      echarts.getInstanceByDom(node)?.resize();
+    }
+  }
+}
+
+profitButton.addEventListener('click',()=>{ location.hash='profit-dashboard'; });
+spotButton.addEventListener('click',()=>{ location.hash='spot-valuation'; });
+window.addEventListener('hashchange',switchDashboardView);
 renderSpotValuation();
-renderIndicators();
-renderDivScan();
-renderCorrMatrix();
-initPairSel();
-onPairChange();
+switchDashboardView();
 </script>
 </body>
 </html>'''
