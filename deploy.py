@@ -30,7 +30,7 @@ def run(cmd, desc, allow_fail=False):
     return r
 
 PUBLISH_FILES = [MAIN_HTML, 'index.html', 'echarts.min.js',
-                 'build_site.py', 'render_html.py', 'verify_consistency.py',
+                 'build_site.py', 'spot_valuation.py', 'render_html.py', 'verify_consistency.py',
                  'deploy.py', 'update.command', 'UPDATE_RUNBOOK.md']
 
 def git_dirty():
@@ -67,6 +67,10 @@ if old.returncode == 0:
         current = new_data['meta'][field]
         if current < previous:
             sys.exit(f'[FAIL] {field} 从 {previous} 倒退到 {current}，中止发布。')
+    previous_spot = old_data.get('spot_valuation', {}).get('asof')
+    current_spot = new_data.get('spot_valuation', {}).get('asof')
+    if previous_spot and (not current_spot or current_spot < previous_spot):
+        sys.exit(f'[FAIL] 现货估值日期从 {previous_spot} 退到 {current_spot or "无数据"}，请检查现货源表。')
 
 # 3) 生成 index.html（GitHub Pages 入口，直接跳转主页面）
 index_path = os.path.join(WS, 'index.html')

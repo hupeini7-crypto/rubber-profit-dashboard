@@ -13,6 +13,7 @@
 import pandas as pd, numpy as np, json, math, re, os, time, warnings
 from datetime import date as _date
 from pathlib import Path
+from spot_valuation import build_spot_valuation
 warnings.filterwarnings('ignore')
 np.seterr(all='ignore')
 
@@ -691,9 +692,11 @@ for s in SHEET_ORDER:
                          outlier=excl_n>0,excluded_n=excl_n,seasonal=seas,history=hist,analysis=analysis))
     segments[s]=dict(title=SEG_TITLE[s],indicators=inds)
 
+spot_source = Path(os.environ.get('RUBBER_SPOT_SOURCE') or SRC_ORIG.with_name('橡胶基差和价差.xlsx'))
+spot_valuation = build_spot_valuation(spot_source)
 payload=dict(meta=dict(asof=summary['asof'],asof_daily=summary['asof_daily'],asof_weekly=summary['asof_weekly'],
              generated=str(pd.Timestamp.now().date()),source=SRC),
-             summary=summary,segments=segments,linkage=linkage)
+             summary=summary,segments=segments,linkage=linkage,spot_valuation=spot_valuation)
 
 def _nan(v):
     if isinstance(v,float) and math.isnan(v): return None
@@ -711,6 +714,7 @@ with open(ROOT / 'site_data.json','w',encoding='utf-8') as f:
 print('REFRESH source_used:',SRC,'success:',REFRESH_STATUS['success'])
 print('core profits:',len(core),[d['name'] for d in core])
 print('asof_daily',asof_daily,'asof_weekly',asof_weekly)
+print('spot valuation:', spot_valuation['asof'] or spot_valuation['status'])
 print('EXCL counts:',{k[1]:len(v) for k,v in EXCL.items()})
 print('month_window items:',len(month_window),'| window:',month_window_meta['desc'],'| fallback:',month_window_meta['fallback'])
 print('corr_matrix labels:',{'weekly':len(corr_matrix['weekly']['labels']),'daily':len(corr_matrix['daily']['labels'])})

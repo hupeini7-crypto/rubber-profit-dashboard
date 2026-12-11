@@ -41,6 +41,15 @@ HTML = r'''<!DOCTYPE html>
   .review-table table { margin:0; }
   .review-detail { margin:12px 0; font-size:13px; }
   .review-detail summary { cursor:pointer; color:#0f4c81; font-weight:600; margin-bottom:8px; }
+  .spot-summary { margin:0 0 12px; }
+  .spot-tables { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:16px; }
+  .spot-tables > div { min-width:0; }
+  .spot-table th[scope="row"] { background:#fff; font-weight:500; }
+  .spot-table .spot-num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .spot-positive { color:#a61b1b; font-weight:600; }
+  .spot-negative { color:#166534; font-weight:600; }
+  .spot-months { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px; padding:0; list-style:none; }
+  .spot-months li { background:#f1f5f9; border-radius:6px; padding:5px 9px; font-size:12px; }
   .mov { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:8px; }
   .movbox { background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; padding:10px 12px; }
   .movbox h4 { margin:0 0 6px; font-size:13px; }
@@ -102,6 +111,7 @@ HTML = r'''<!DOCTYPE html>
     <h2>本期利润追踪</h2>
     <nav class="review-nav" aria-label="分析导航">
       <a href="#driver-review">利润变化对照</a><a href="#upstream-spread">上游价差</a>
+      <a href="#spot-valuation">现货估值</a>
       <a href="#downstream-op">轮胎经营</a><a href="#nr-divergence">NR 背离</a><a href="#ind-sec">全部指标</a>
     </nav>
     <div class="cards" id="watch-cards"></div>
@@ -116,6 +126,11 @@ HTML = r'''<!DOCTYPE html>
     <div id="upstream-spread"></div>
     <div id="downstream-op"></div>
   </div>
+
+  <section class="sec" id="spot-valuation" aria-labelledby="spot-valuation-title">
+    <h2 id="spot-valuation-title">泰混现货估值</h2>
+    <div id="spot-valuation-body"></div>
+  </section>
 
   <!-- 二、指标分析 + 季节性图 -->
   <div class="sec" id="ind-sec">
@@ -243,6 +258,77 @@ function renderSummary(){
   renderUpstreamSpread();
   renderDownstreamOp();
   renderMonthWindow();
+}
+
+function renderSpotValuation(){
+  const root=document.getElementById('spot-valuation-body');
+  const valuation=P.spot_valuation;
+  if(!valuation?.asof){
+    root.textContent=valuation?.status || '暂无泰混估值数据。';
+    return;
+  }
+  const {near,far,calendar,spot}=valuation;
+  const format=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
+  const number=(value,signedValue=false)=>value==null?'—':(signedValue&&value>0?'+':'')+format.format(value);
+  const table=(label,columns,rows)=>'<div class="drivers review-table" tabindex="0" aria-label="'+label+'">'+
+    '<table class="spot-table"><thead><tr><th scope="col">项目</th>'+columns.map(c=>'<th scope="col" class="spot-num">'+c+'</th>').join('')+
+    '</tr></thead><tbody>'+rows.map(({name,values,spread})=>'<tr><th scope="row">'+name+'</th>'+
+      values.map(v=>'<td class="spot-num'+(spread&&v>0?' spot-positive':spread&&v<0?' spot-negative':'')+'">'+
+        number(v,spread)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+  const pairRow=(name,key,spread=false)=>({name,values:[near[key],far[key]],spread});
+  const singleRow=(name,value,spread=false)=>({name,values:[value],spread});
+  const premiumText=(leg,contract)=>{
+    const value=leg.nr_premium;
+    if(value==null) return contract+' 缺少同日报价，暂无期现比较。';
+    const benchmark=contract==='NR01'?'近港美混':'远月美混';
+    return contract+' 较'+benchmark+'未税折算'+(value===0?'持平。':(value<0?'贴水 ':'升水 ')+number(Math.abs(value))+' 元/吨。');
+  };
+  const futuresNote=valuation.futures_asof>valuation.asof
+    ? ' 期货已更新至 '+valuation.futures_asof+'，下表使用现货报价日的收盘。' : '';
+  const missing05=far.cny_mix==null?' 05 月人民币泰混暂无同日报价，对应基差和内外价差留空。':'';
+  const wholeNote=spot.full_old==null && spot.full!=null
+    ? '<p class="review-label">'+spot.full_header+'暂无同日报价；下表全乳价差采用云南全乳江苏市场价作参考。</p>' : '';
+  const months=valuation.months.map(({month,price})=>'<li>'+month+' 月　<strong>'+number(price)+'</strong></li>').join('');
+  root.innerHTML='<div class="note spot-summary"><strong>估值日期 '+valuation.asof+'</strong>。美元兑人民币中间价 '+
+    (valuation.fx==null?'—':valuation.fx.toFixed(4))+'。'+futuresNote+'<br>'+
+    premiumText(near,'NR01')+premiumText(far,'NR05')+missing05+'</div>'+
+    '<h3 class="review-title">近远月报价与期现对照</h3>'+
+    table('近远月报价与期现对照',['近月／01 合约','远月／05 合约'],[
+      pairRow('美混（近港／远月，美元/吨）','usd'),
+      pairRow('美混未税折算（元/吨）','usd_cny'),
+      pairRow('美混含税折算（元/吨）','usd_cny_taxed'),
+      pairRow('人民币泰混（01／05 月，元/吨）','cny_mix'),
+      pairRow('RU 收盘（元/吨）','ru'),pairRow('NR 收盘（元/吨）','nr'),
+      pairRow('NR − 美混未税折算（元/吨）','nr_premium',true),
+      pairRow('内外价差：人民币泰混 − 美混含税折算（元/吨）','domestic_premium',true),
+      pairRow('人民币泰混 − RU（元/吨）','ru_basis',true),
+      pairRow('RU − NR（元/吨）','ru_nr',true),
+      pairRow('RU − NR×'+valuation.tax_factor+'（元/吨）','ru_nr_taxed',true)
+    ])+
+    (months?'<h3 class="review-title">人民币泰混可用月报价（元/吨）</h3><ul class="spot-months">'+months+'</ul>':'')+
+    '<div class="spot-tables"><div><h3 class="review-title">远月 − 近月</h3>'+
+    table('远月减近月',['价差'],[
+      singleRow('美混（美元/吨）',calendar.usd,true),
+      singleRow('美混未税折算（元/吨）',calendar.usd_cny,true),
+      singleRow('美混含税折算（元/吨）',calendar.usd_cny_taxed,true),
+      singleRow('人民币泰混 05 − 01（元/吨）',calendar.cny_mix,true),
+      singleRow('RU05 − RU01（元/吨）',calendar.ru,true),
+      singleRow('NR05 − NR01（元/吨）',calendar.nr,true),
+      singleRow('RU–NR 远近差（元/吨）',calendar.ru_nr,true),
+      singleRow('RU01 − RU05（元/吨）',valuation.ru_01_minus_05,true)
+    ])+'</div><div><h3 class="review-title">全乳与标二对照</h3>'+
+    table('全乳与标二对照',['元/吨'],[
+      singleRow(spot.full_label,spot.full),
+      singleRow('达标标二',spot.grade_two),
+      singleRow('全乳 − RU05',spot.full_ru05,true),
+      singleRow('标二 − RU01',spot.grade_two_ru01,true),
+      singleRow('近港美混含税折算 − 全乳',spot.usd_near_full,true),
+      singleRow('人民币泰混01月 − 全乳',spot.cny_near_full,true)
+    ])+wholeNote+'</div></div>'+
+    '<p class="review-label">未税折算 = 美元报价 × 当日中间价。含税折算按工作簿口径 × '+valuation.tax_factor+
+    '，未计其他到岸或交割费用。远月美混为表内远月报价，与 NR05 是参考对照，报价列未标明固定交付月。' +
+    ' — 表示当日缺少所需报价。</p>'+
+    '<p class="review-label">来源：《橡胶基差和价差.xlsx》的「钢炼调用-泰混现货」。汇率和市场全乳取同册「钢联-现货 现现价差」，分月收盘取「NR RU」。</p>';
 }
 
 /* 上游原料分流与加工选择分析 */
@@ -599,6 +685,7 @@ document.getElementById('foot-note').innerHTML =
 
 /* init */
 renderSummary();
+renderSpotValuation();
 renderIndicators();
 renderDivScan();
 renderCorrMatrix();
