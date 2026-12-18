@@ -88,8 +88,7 @@ def daily_valuation(day, prices, fx, ru, nr):
     far_mix = prices[f"month_{far_delivery['month']:02d}"]
     near = valuation_leg(prices['usd_near'], near_mix, ru.get('near'), nr.get('near'), fx)
     far = valuation_leg(prices['usd_far'], far_mix, ru.get('far'), nr.get('far'), fx)
-    calendar = {key: difference(far[key], near[key])
-                for key in ('usd', 'usd_cny', 'usd_cny_taxed', 'cny_mix', 'ru', 'nr', 'ru_nr')}
+    calendar = {key: difference(far[key], value) for key, value in near.items()}
     calendar['ru_01_minus_05'] = difference(near['ru'], far['ru'])
     return near, far, calendar
 
@@ -97,11 +96,12 @@ def daily_valuation(day, prices, fx, ru, nr):
 def spot_history(days, spot, fx_by_date, ru_by_date, nr_by_date, whole_by_date):
     """按报价日重算各组走势。老全乳与江苏市场全乳各自保留独立历史。"""
     history = {'dates': [], 'near': {}, 'far': {}, 'calendar': {}, 'months': {},
-               'whole_old': {}, 'whole_market': {}, 'grade': {}}
+               'whole_old': {}, 'whole_market': {}, 'grade': {}, 'rates': {}}
     empty_spot = dict.fromkeys(SPOT_COLUMNS)
     for day in days:
         prices = spot.get(day, empty_spot)
-        near, far, calendar = daily_valuation(day, prices, fx_by_date.get(day, {}).get('fx'),
+        fx = fx_by_date.get(day, {}).get('fx')
+        near, far, calendar = daily_valuation(day, prices, fx,
                                              ru_by_date.get(day, {}), nr_by_date.get(day, {}))
         grade = prices['grade_two']
         whole_market = whole_by_date.get(day, {}).get('full_market')
@@ -112,10 +112,12 @@ def spot_history(days, spot, fx_by_date, ru_by_date, nr_by_date, whole_by_date):
             'whole_old': whole_rubber_spreads(prices['full_old'], near, far),
             'whole_market': whole_rubber_spreads(whole_market, near, far),
             'grade': {'grade_two': grade, 'grade_two_ru01': difference(grade, near['ru'])},
+            'rates': {'fx': fx},
         }
         for group, values in fields.items():
             for key, value in values.items():
-                history[group].setdefault(key, []).append(round(value, 2) if value is not None else None)
+                decimals = 4 if group == 'rates' else 2
+                history[group].setdefault(key, []).append(round(value, decimals) if value is not None else None)
     for group, fields in history.items():
         if group == 'dates':
             continue

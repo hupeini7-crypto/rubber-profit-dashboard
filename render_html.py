@@ -50,7 +50,10 @@ HTML = r'''<!DOCTYPE html>
   .spot-table th[scope="row"] { background:#fff; font-weight:500; }
   .spot-table .spot-num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .spot-positive { color:#a61b1b; font-weight:600; }
-  .spot-change { display:block; font-size:12px; white-space:nowrap; }
+  .spot-changes { display:grid; grid-template-columns:auto auto; gap:2px 8px; margin-top:4px; font-size:11px; line-height:1.35; text-align:right; white-space:nowrap; }
+  .spot-changes dt { text-align:left; color:#475569; }
+  .spot-changes dd { margin:0; }
+  .spot-summary .spot-changes { display:inline-grid; vertical-align:middle; margin:0 6px; }
   .spot-negative { color:#166534; font-weight:600; }
   .spot-months { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px; padding:0; list-style:none; }
   .spot-months li { background:#f1f5f9; border-radius:6px; padding:5px 9px; font-size:12px; }
@@ -278,6 +281,16 @@ function renderSummary(){
 const spotHistoryGroups=new Map();
 const spotHistoryCharts=new Map();
 
+function spotComparisonWindows(asof){
+  const [year,month,day]=asof.split('-').map(Number);
+  const dateString=(y,m,d)=>new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
+  const clampedDay=(y,m)=>Math.min(day,new Date(Date.UTC(y,m+1,0)).getUTCDate());
+  const week=dateString(year,month-1,day-7);
+  const previousMonth=dateString(year,month-2,clampedDay(year,month-2));
+  const previousYear=dateString(year-1,month-1,clampedDay(year-1,month-1));
+  return [['上笔',dateString(year,month-1,day-1)],['上周',week],['上月',previousMonth],['去年同期',previousYear]];
+}
+
 function renderSpotValuation(){
   const root=document.getElementById('spot-valuation-body');
   const valuation=P.spot_valuation;
@@ -292,18 +305,26 @@ function renderSpotValuation(){
   const format=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
   const number=(value,signedValue=false)=>value==null?'—':(signedValue&&value>0?'+':'')+format.format(value);
   const hasHistory=Boolean(valuation.history?.dates.length);
-  const pairChange=(leg,metric,value)=>{
-    const series=history?.[leg]?.[metric];
-    if(!series || value==null) return '';
-    const previous=series.values.findLastIndex((point,i)=>i<series.values.length-1 && Number.isFinite(point));
-    if(previous<0) return '';
-    const latest=series.values.at(-1);
-    if(!Number.isFinite(latest)) return '';
-    const delta=Math.round((latest-series.values[previous])*100)/100;
-    const label='较 '+history.dates[series.start+previous];
-    const color=delta>0?' spot-positive':delta<0?' spot-negative':'';
-    return '<span class="spot-change'+color+'" title="'+label+'">'+
-      (delta===0?'持平':number(delta,true))+'</span>';
+  const comparisonWindows=spotComparisonWindows(valuation.asof);
+  const changes=(source,metric,value)=>{
+    const series=history?.[source]?.[metric];
+    if(!hasHistory || value==null) return '';
+    const rate=source==='rates';
+    const precision=rate?10000:100;
+    return '<dl class="spot-changes">'+comparisonWindows.map(([label,target],windowIndex)=>{
+      const earliest=new Date(Date.parse(target)-7*86400000).toISOString().slice(0,10);
+      const index=series?.values.findLastIndex((point,i)=>{
+        const date=history.dates[series.start+i];
+        return date<=target && (windowIndex===0 || date>=earliest) && Number.isFinite(point);
+      }) ?? -1;
+      if(index<0) return '<dt>'+label+'</dt><dd title="暂无同期数据">—</dd>';
+      const delta=Math.round((value-series.values[index])*precision)/precision;
+      const date=history.dates[series.start+index];
+      const color=delta>0?'spot-positive':delta<0?'spot-negative':'';
+      const display=rate?(delta>0?'+':'')+delta.toFixed(4):number(delta,true);
+      return '<dt>'+label+'</dt><dd class="'+color+'" title="基准日期 '+date+'">'+
+        (delta===0?'持平':display)+'</dd>';
+    }).join('')+'</dl>';
   };
   const historyLink=(group,name,metric)=>hasHistory
     ? '<button type="button" class="spot-trend-link" data-spot-group="'+group+'" data-spot-metric="'+metric+'">'+name+'</button>'
@@ -313,8 +334,14 @@ function renderSpotValuation(){
     '</tr></thead><tbody>'+rows.map(({name,metric,values,spread})=>'<tr><th scope="row">'+historyLink(group,name,metric)+'</th>'+
       values.map((v,i)=>'<td class="spot-num"><span class="'+
         (spread&&v>0?'spot-positive':spread&&v<0?'spot-negative':'')+'">'+number(v,spread)+'</span>'+
-        (group==='pairs'?pairChange(i===0?'near':'far',metric,v):'')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
-  const pairRow=(name,metric,spread=false)=>({name,metric,values:[near[metric],far[metric]],spread});
+        changes(group==='pairs'?['near','far','calendar'][i]:group==='grades'?
+          (metric.startsWith('grade_two')?'grade':spot.full_old==null?'whole_market':'whole_old'):group,metric,v)+'</td>'
+      ).join('')+'</tr>').join('')+'</tbody></table></div>';
+  const pairRow=(name,metric,spread=false)=>{
+    const a=near[metric],b=far[metric];
+    const gap=calendar[metric] ?? (a==null||b==null?null:Math.round((b-a)*100)/100);
+    return {name,metric,values:[a,b,gap],spread};
+  };
   const singleRow=(name,metric,value,spread=false)=>({name,metric,values:[value],spread});
   const panel=(group,label,rows,initial)=>hasHistory?spotHistoryPanel(group,label,rows,initial):'';
   const premiumText=(leg,contract)=>{
@@ -330,7 +357,7 @@ function renderSpotValuation(){
     ? '<p class="review-label">'+spot.full_header+'暂无同日报价，表内全乳价差采用云南全乳江苏市场价作参考。</p>' : '';
   const monthKey=month=>'month_'+String(month).padStart(2,'0');
   const months=valuation.months.map(({month,price})=>'<li>'+historyLink('months',month+' 月',monthKey(month))+
-    '　<strong>'+number(price)+'</strong></li>').join('');
+    '　<strong>'+number(price)+'</strong>'+changes('months',monthKey(month),price)+'</li>').join('');
   const monthRows=MONTHS.map((name,i)=>({name,metric:monthKey(i+1)}));
   const pairRows=[
     pairRow('美混（R 列近港／AA 列远月，美元/吨）','usd'),
@@ -363,7 +390,7 @@ function renderSpotValuation(){
     singleRow('近月人民币泰混 − 全乳','cny_near_full',spot.cny_near_full,true)
   ];
   root.innerHTML='<div class="note spot-summary"><strong>估值日期 '+valuation.asof+'</strong>。美元兑人民币中间价 '+
-    (valuation.fx==null?'—':valuation.fx.toFixed(4))+'。'+futuresNote+'<br>'+
+    (valuation.fx==null?'—':valuation.fx.toFixed(4))+changes('rates','fx',valuation.fx)+'。'+futuresNote+'<br>'+
     '<strong>近月 '+nearMonth+'</strong>取报价日所在月的「泰混'+valuation.near_delivery.month+'月」。'+
     '<strong>远月 '+farMonth+'</strong>对应报价月加三，美元报价取 AA 列。'+missingMix+'</div>'+
     '<h3 class="review-title">天胶各合约价格结构（不含税）</h3>'+
@@ -373,9 +400,10 @@ function renderSpotValuation(){
     ' + '+valuation.structure.usd_adjustment+'，近港泰标和泰混用当日中间价。横轴按交割月排列，悬停可查看合约代码和日期。</p>'+
     '<h3 class="review-title">近远月报价与 01／05 合约对照</h3>'+
     '<p class="review-label">'+premiumText(near,'NR01')+premiumText(far,'NR05')+
-    ' RU／NR 以 01、05 合约作固定参照。数值下方显示较上一笔有效数据的变化，悬停可查看对比日期。</p>'+
+    ' RU／NR 以 01、05 合约作固定参照。</p>'+
+    '<p class="review-label">变化量为当前值减基准值。上笔取上一有效数据日，上周取 7 天前，上月及去年同期取对应日，基准日无数据时最多向前找 7 天。悬停可查看实际对比日期。</p>'+
     (hasHistory?'<p class="review-label">点击项目名或用下拉菜单查看历史走势。近远月随报价日换月，月报价图可按交付月份单独查看。拖动图下滑块可查看更早的记录。</p>':'')+
-    table('pairs','近远月报价与固定合约对照',['近月 '+nearMonth,'远月 '+farMonth],pairRows)+
+    table('pairs','近远月报价与固定合约对照',['近月 '+nearMonth,'远月 '+farMonth,'远月 − 近月'],pairRows)+
     panel('pairs','近远月报价与基差走势',pairRows,'ru_basis')+
     (months?'<h3 class="review-title">人民币泰混可用月报价（元/吨）</h3><ul class="spot-months">'+months+'</ul>':'')+
     panel('months','人民币泰混月报价走势',monthRows,monthKey(valuation.near_delivery.month))+
