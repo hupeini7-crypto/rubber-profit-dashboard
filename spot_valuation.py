@@ -59,7 +59,7 @@ def valuation_leg(usd, cny, ru, nr, fx):
     return {
         'usd': usd, 'usd_cny': usd_cny, 'usd_cny_taxed': taxed,
         'cny_mix': cny, 'ru': ru, 'nr': nr,
-        'nr_premium': difference(nr, usd_cny),
+        'usd_cny_minus_nr': difference(usd_cny, nr),
         'domestic_premium': difference(cny, taxed),
         'ru_basis': difference(cny, ru),
         'ru_nr': difference(ru, nr),

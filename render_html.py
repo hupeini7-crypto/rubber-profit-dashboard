@@ -50,6 +50,7 @@ HTML = r'''<!DOCTYPE html>
   .spot-table th[scope="row"] { background:#fff; font-weight:500; }
   .spot-table .spot-num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
   .spot-positive { color:#a61b1b; font-weight:600; }
+  .spot-change { display:block; font-size:12px; white-space:nowrap; }
   .spot-negative { color:#166534; font-weight:600; }
   .spot-months { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px; padding:0; list-style:none; }
   .spot-months li { background:#f1f5f9; border-radius:6px; padding:5px 9px; font-size:12px; }
@@ -284,29 +285,43 @@ function renderSpotValuation(){
     root.textContent=valuation?.status || '暂无泰混估值数据。';
     return;
   }
-  const {near,far,calendar,spot}=valuation;
+  const {near,far,calendar,spot,history}=valuation;
   const monthLabel=({year,month})=>year+' 年 '+month+' 月';
   const nearMonth=monthLabel(valuation.near_delivery);
   const farMonth=monthLabel(valuation.far_delivery);
   const format=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2});
   const number=(value,signedValue=false)=>value==null?'—':(signedValue&&value>0?'+':'')+format.format(value);
   const hasHistory=Boolean(valuation.history?.dates.length);
+  const pairChange=(leg,metric,value)=>{
+    const series=history?.[leg]?.[metric];
+    if(!series || value==null) return '';
+    const previous=series.values.findLastIndex((point,i)=>i<series.values.length-1 && Number.isFinite(point));
+    if(previous<0) return '';
+    const latest=series.values.at(-1);
+    if(!Number.isFinite(latest)) return '';
+    const delta=Math.round((latest-series.values[previous])*100)/100;
+    const label='较 '+history.dates[series.start+previous];
+    const color=delta>0?' spot-positive':delta<0?' spot-negative':'';
+    return '<span class="spot-change'+color+'" title="'+label+'">'+
+      (delta===0?'持平':number(delta,true))+'</span>';
+  };
   const historyLink=(group,name,metric)=>hasHistory
     ? '<button type="button" class="spot-trend-link" data-spot-group="'+group+'" data-spot-metric="'+metric+'">'+name+'</button>'
     : name;
   const table=(group,label,columns,rows)=>'<div class="drivers review-table" tabindex="0" aria-label="'+label+'">'+
     '<table class="spot-table"><thead><tr><th scope="col">项目</th>'+columns.map(c=>'<th scope="col" class="spot-num">'+c+'</th>').join('')+
     '</tr></thead><tbody>'+rows.map(({name,metric,values,spread})=>'<tr><th scope="row">'+historyLink(group,name,metric)+'</th>'+
-      values.map(v=>'<td class="spot-num'+(spread&&v>0?' spot-positive':spread&&v<0?' spot-negative':'')+'">'+
-        number(v,spread)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+      values.map((v,i)=>'<td class="spot-num"><span class="'+
+        (spread&&v>0?'spot-positive':spread&&v<0?'spot-negative':'')+'">'+number(v,spread)+'</span>'+
+        (group==='pairs'?pairChange(i===0?'near':'far',metric,v):'')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
   const pairRow=(name,metric,spread=false)=>({name,metric,values:[near[metric],far[metric]],spread});
   const singleRow=(name,metric,value,spread=false)=>({name,metric,values:[value],spread});
   const panel=(group,label,rows,initial)=>hasHistory?spotHistoryPanel(group,label,rows,initial):'';
   const premiumText=(leg,contract)=>{
-    const value=leg.nr_premium;
+    const value=leg.usd_cny_minus_nr;
     if(value==null) return contract+' 缺少同日报价，暂无期现比较。';
     const benchmark=contract==='NR01'?'近港美混':'远月美混';
-    return contract+' 较'+benchmark+'未税折算'+(value===0?'持平。':(value<0?'贴水 ':'升水 ')+number(Math.abs(value))+' 元/吨。');
+    return benchmark+'未税折算较 '+contract+(value===0?' 持平。':(value<0?' 贴水 ':' 升水 ')+number(Math.abs(value))+' 元/吨。');
   };
   const futuresNote=valuation.futures_asof>valuation.asof
     ? ' 期货已更新至 '+valuation.futures_asof+'，估值仍使用现货报价日的收盘。' : '';
@@ -323,7 +338,7 @@ function renderSpotValuation(){
     pairRow('美混含税折算（元/吨）','usd_cny_taxed'),
     pairRow('人民币泰混（元/吨）','cny_mix'),
     pairRow('RU01／RU05 收盘（元/吨）','ru'),pairRow('NR01／NR05 收盘（元/吨）','nr'),
-    pairRow('NR01／NR05 − 美混未税折算（元/吨）','nr_premium',true),
+    pairRow('美混未税折算 − 对应 NR（元/吨）','usd_cny_minus_nr',true),
     pairRow('内外价差：人民币泰混 − 美混含税折算（元/吨）','domestic_premium',true),
     pairRow('人民币泰混 − RU01／RU05（元/吨）','ru_basis',true),
     pairRow('RU − NR（元/吨）','ru_nr',true),
@@ -358,7 +373,7 @@ function renderSpotValuation(){
     ' + '+valuation.structure.usd_adjustment+'，近港泰标和泰混用当日中间价。横轴按交割月排列，悬停可查看合约代码和日期。</p>'+
     '<h3 class="review-title">近远月报价与 01／05 合约对照</h3>'+
     '<p class="review-label">'+premiumText(near,'NR01')+premiumText(far,'NR05')+
-    ' RU／NR 以 01、05 合约作固定参照，现货交付月份见表头。</p>'+
+    ' RU／NR 以 01、05 合约作固定参照。数值下方显示较上一笔有效数据的变化，悬停可查看对比日期。</p>'+
     (hasHistory?'<p class="review-label">点击项目名或用下拉菜单查看历史走势。近远月随报价日换月，月报价图可按交付月份单独查看。拖动图下滑块可查看更早的记录。</p>':'')+
     table('pairs','近远月报价与固定合约对照',['近月 '+nearMonth,'远月 '+farMonth],pairRows)+
     panel('pairs','近远月报价与基差走势',pairRows,'ru_basis')+
