@@ -332,11 +332,14 @@ function renderSpotValuation(){
   const table=(group,label,columns,rows)=>'<div class="drivers review-table" tabindex="0" aria-label="'+label+'">'+
     '<table class="spot-table"><thead><tr><th scope="col">项目</th>'+columns.map(c=>'<th scope="col" class="spot-num">'+c+'</th>').join('')+
     '</tr></thead><tbody>'+rows.map(({name,metric,values,spread})=>'<tr><th scope="row">'+historyLink(group,name,metric)+'</th>'+
-      values.map((v,i)=>'<td class="spot-num"><span class="'+
-        (spread&&v>0?'spot-positive':spread&&v<0?'spot-negative':'')+'">'+number(v,spread)+'</span>'+
-        changes(group==='pairs'?['near','far','calendar'][i]:group==='grades'?
-          (metric.startsWith('grade_two')?'grade':spot.full_old==null?'whole_market':'whole_old'):group,metric,v)+'</td>'
-      ).join('')+'</tr>').join('')+'</tbody></table></div>';
+      values.map((v,i)=>{
+        const signed=spread || (group==='pairs' && i===2);
+        const color=signed&&v>0?'spot-positive':signed&&v<0?'spot-negative':'';
+        const source=group==='pairs'?['near','far','calendar'][i]:group==='grades'?
+          (metric.startsWith('grade_two')?'grade':spot.full_old==null?'whole_market':'whole_old'):group;
+        return '<td class="spot-num"><span class="'+color+'">'+number(v,signed)+'</span>'+
+          changes(source,metric,v)+'</td>';
+      }).join('')+'</tr>').join('')+'</tbody></table></div>';
   const pairRow=(name,metric,spread=false)=>{
     const a=near[metric],b=far[metric];
     const gap=calendar[metric] ?? (a==null||b==null?null:Math.round((b-a)*100)/100);
@@ -371,16 +374,7 @@ function renderSpotValuation(){
     pairRow('RU − NR（元/吨）','ru_nr',true),
     pairRow('RU − NR×'+valuation.tax_factor+'（元/吨）','ru_nr_taxed',true)
   ];
-  const calendarRows=[
-    singleRow('美混（美元/吨）','usd',calendar.usd,true),
-    singleRow('美混未税折算（元/吨）','usd_cny',calendar.usd_cny,true),
-    singleRow('美混含税折算（元/吨）','usd_cny_taxed',calendar.usd_cny_taxed,true),
-    singleRow('人民币泰混远月 − 近月（元/吨）','cny_mix',calendar.cny_mix,true),
-    singleRow('RU05 − RU01（元/吨）','ru',calendar.ru,true),
-    singleRow('NR05 − NR01（元/吨）','nr',calendar.nr,true),
-    singleRow('RU–NR 远近差（元/吨）','ru_nr',calendar.ru_nr,true),
-    singleRow('RU01 − RU05（元/吨）','ru_01_minus_05',valuation.ru_01_minus_05,true)
-  ];
+  const calendarRows=pairRows.map(({name,metric,values})=>singleRow(name,metric,values[2],true));
   const spotRows=[
     {...singleRow(spot.full_label,'full',spot.full),chartName:'全乳价格（按来源）'},
     singleRow('达标标二','grade_two',spot.grade_two),
@@ -463,9 +457,9 @@ function drawSpotHistory(group){
     ['云南全乳（江苏市场）',history.whole_market[metric]],
     [spot.full_header,history.whole_old[metric]]
   ] : [[row.chartName||row.name,history[group==='grades'?'grade':group][metric]]];
-  const available=lines.filter(([,series])=>series.values.length);
+  const available=lines.filter(([,series])=>series?.values.length);
   const readout=document.getElementById('history-readout-'+group);
-  readout.innerHTML=lines.map(([name,{start,values}])=>{
+  readout.innerHTML=lines.map(([name,{start,values}={start:0,values:[]}])=>{
     const points=values.flatMap((value,index)=>Number.isFinite(value)?[{value,date:history.dates[start+index]}]:[]);
     if(!points.length) return '<span><strong>'+name+'</strong> 暂无有效报价</span>';
     const last=points.at(-1);
